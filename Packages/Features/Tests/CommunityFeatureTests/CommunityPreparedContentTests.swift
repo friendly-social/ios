@@ -46,7 +46,13 @@ struct CommunityPreparedContentTests {
     let row = await CommunityFeedPreparationService.fixture.prepare(original)
     var service = CommunityService()
     service.markRead = { _ in }
-    service.edit = { _, _ in }
+    service.edit = { _, rich in
+      .published(.init(
+        descriptor: original.descriptor, rich: rich,
+        owner: .init(id: 7, accessHash: "owner", nickname: "Author"),
+        date: .distantPast, edited: true
+      ))
+    }
     let details = CommunityPostDetails(post: original, upstream: [], replies: .init(data: [], nextId: nil))
     let model = makeDetailModel(post: original, selectedRow: row, service: service, initialDetails: details)
     defer { model.stop() }

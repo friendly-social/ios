@@ -5,7 +5,7 @@ struct CommunityPostResponse: Decodable {
   let post: CommunityPost
 
   private enum CodingKeys: String, CodingKey {
-    case id, accessHash, type, text, owner, edited, instant, replyPreviews
+    case id, accessHash, type, rich, owner, edited, instant, replyPreviews
   }
 
   init(from decoder: any Decoder) throws {
@@ -25,7 +25,7 @@ struct CommunityPostResponse: Decodable {
     case "plain":
       post = .published(.init(
         descriptor: descriptor,
-        text: try values.decode(String.self, forKey: .text),
+        rich: try values.decode(RichResponse.self, forKey: .rich).rich,
         owner: try values.decode(OwnerResponse.self, forKey: .owner).owner,
         date: date,
         edited: try values.decode(Bool.self, forKey: .edited),
@@ -36,6 +36,21 @@ struct CommunityPostResponse: Decodable {
     default:
       throw DecodingError.dataCorruptedError(forKey: .type, in: values, debugDescription: "Unknown post type")
     }
+  }
+
+  private struct RichResponse: Decodable {
+    let markdown: String
+    let entities: [String: EntityResponse]
+
+    var rich: CommunityRichText {
+      .init(markdown: markdown, entities: entities.mapValues { .mention($0.user.owner) })
+    }
+  }
+
+  private struct EntityResponse: Decodable {
+    enum Kind: String, Decodable { case mention }
+    let type: Kind
+    let user: OwnerResponse
   }
 
   private struct OwnerResponse: Decodable {

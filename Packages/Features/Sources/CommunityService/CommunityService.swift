@@ -5,7 +5,12 @@ import Foundation
 public struct CommunityService: Sendable {
   public var publish: @Sendable (String) async throws -> PostDescriptor
   public var list: @Sendable (String?) async throws -> CommunityPage
-  public var edit: @Sendable (Int64, String) async throws -> Void = { _, _ in throw CommunityError.unavailable }
+  public var edit: @Sendable (
+    _ id: Int64,
+    _ rich: CommunityRichText
+  ) async throws -> CommunityPost = { _, _ in
+    throw CommunityError.unavailable
+  }
   public var delete: @Sendable (Int64) async throws -> Void = { _ in throw CommunityError.unavailable }
   public var reply: @Sendable (PostDescriptor, String) async throws -> PostDescriptor = { _, _ in throw CommunityError.unavailable }
   public var details: @Sendable (PostDescriptor) async throws -> CommunityPostDetails = { _ in throw CommunityError.unavailable }
@@ -20,6 +25,20 @@ public struct PostDescriptor: Codable, Sendable, Hashable {
   public init(id: Int64, accessHash: String) {
     self.id = id
     self.accessHash = accessHash
+  }
+}
+
+public struct CommunityRichText: Sendable, Equatable {
+  public enum Entity: Sendable, Equatable {
+    case mention(CommunityPost.Owner)
+  }
+
+  public let markdown: String
+  public let entities: [String: Entity]
+
+  public init(markdown: String, entities: [String: Entity] = [:]) {
+    self.markdown = markdown
+    self.entities = entities
   }
 }
 
@@ -54,15 +73,41 @@ public enum CommunityPost: Sendable, Equatable, Identifiable {
 
   public struct PublishedPost: Sendable, Equatable {
     public let descriptor: PostDescriptor
-    public var text: String
+    public let rich: CommunityRichText
+    public var text: String { rich.markdown }
     public let owner: Owner
     public let date: Date
     public var edited: Bool
     public let replyPreviews: [Owner]
 
-    public init(descriptor: PostDescriptor, text: String, owner: Owner, date: Date, edited: Bool, replyPreviews: [Owner] = []) {
+    public init(
+      descriptor: PostDescriptor,
+      text: String,
+      owner: Owner,
+      date: Date,
+      edited: Bool,
+      replyPreviews: [Owner] = []
+    ) {
+      self.init(
+        descriptor: descriptor,
+        rich: .init(markdown: text),
+        owner: owner,
+        date: date,
+        edited: edited,
+        replyPreviews: replyPreviews
+      )
+    }
+
+    public init(
+      descriptor: PostDescriptor,
+      rich: CommunityRichText,
+      owner: Owner,
+      date: Date,
+      edited: Bool,
+      replyPreviews: [Owner] = []
+    ) {
       self.descriptor = descriptor
-      self.text = text
+      self.rich = rich
       self.owner = owner
       self.date = date
       self.edited = edited
@@ -128,6 +173,14 @@ public enum CommunityPost: Sendable, Equatable, Identifiable {
     }
   }
 
+  public var rich: CommunityRichText? {
+    switch self {
+    case let .published(post): post.rich
+    case let .awaitingDetails(post): .init(markdown: post.text)
+    case .deleted: nil
+    }
+  }
+
   public var owner: Owner? {
     switch self {
     case let .published(post): post.owner
@@ -149,21 +202,6 @@ public enum CommunityPost: Sendable, Equatable, Identifiable {
     case let .published(post): post.edited
     case let .awaitingDetails(post): post.edited
     case .deleted: false
-    }
-  }
-
-  public func replacingText(_ text: String) -> Self {
-    switch self {
-    case .published(var post):
-      post.text = text
-      post.edited = true
-      return .published(post)
-    case .awaitingDetails(var post):
-      post.text = text
-      post.edited = true
-      return .awaitingDetails(post)
-    case .deleted:
-      return self
     }
   }
 }

@@ -36,7 +36,8 @@ struct CommunityFeedRedesignTests {
     #expect(next.map(\.id) == [1, 2])
     #expect(next[0].content === original[0].content)
     #expect(next.allSatisfy { $0.content.excerpt != nil })
-    let edited = try await service.prepare([first.replacingText("Changed"), second], reusing: next)
+    let changed = CommunityPost.awaitingDetails(.init(descriptor: first.descriptor, text: "Changed", edited: true))
+    let edited = try await service.prepare([changed, second], reusing: next)
     #expect(edited[0].content !== next[0].content)
     #expect(edited[0].content.source == "Changed")
     #expect(edited[1].content === next[1].content)
@@ -120,16 +121,16 @@ struct CommunityFeedRedesignTests {
 
   @Test(arguments: ["plain", "deleted"])
   func decodesReplyParticipants(type: String) throws {
-    let data = try JSONSerialization.data(withJSONObject: [
-      "id": 1, "accessHash": "post", "type": type, "text": "Post",
-      "edited": false, "instant": "2026-09-23T10:30:00Z",
-      "owner": ["id": 2, "accessHash": "owner", "nickname": "Author"],
-      "replyPreviews": [["id": 3, "accessHash": "participant", "nickname": "Reader",
-        "avatar": ["id": 4, "accessHash": "avatar"]]],
-    ])
+    var payload = communityPostPayload(id: 1, accessHash: "post", markdown: "Post")
+    payload["type"] = type
+    payload["replyPreviews"] = [["id": 3, "accessHash": "participant", "nickname": "Reader",
+      "avatar": ["id": 4, "accessHash": "avatar"]]]
+    if type == "deleted" {
+      for key in ["rich", "edited", "owner"] { payload.removeValue(forKey: key) }
+    }
+    let data = try JSONSerialization.data(withJSONObject: payload)
     let post = try JSONDecoder().decode(CommunityPostResponse.self, from: data).post
     #expect(post.replyPreviews == [.init(id: 3, accessHash: "participant", nickname: "Reader", avatar: .init(id: 4, accessHash: "avatar"))])
-    #expect(post.replacingText("Changed").replyPreviews == post.replyPreviews)
   }
 
   @Test func replyRequestIncludesParentAndExactMarkdown() async throws {
@@ -138,11 +139,16 @@ struct CommunityFeedRedesignTests {
       #expect(request.url?.path == "/community")
       let bytes = try #require(request.httpBody)
       let body = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
-      #expect(body["text"] as? String == "**Reply**")
-      let parent = try #require(body["replyTo"] as? [String: Any])
+      let rich = try #require(body["rich"] as? [String: Any])
+      #expect(rich["markdown"] as? String == "**Reply**")
+      #expect((rich["entities"] as? [String: Any])?.isEmpty == true)
+      let reply = try #require(body["replyTo"] as? [String: Any])
+      #expect(reply["continueThread"] as? Bool == false)
+      let parent = try #require(reply["post"] as? [String: Any])
       #expect(parent["id"] as? Int == 1)
       #expect(parent["accessHash"] as? String == "parent")
-      return (Data(#"{"id":2,"accessHash":"reply"}"#.utf8), try makeHTTPResponse(for: request, statusCode: 200))
+      let post = communityPostPayload(id: 2, accessHash: "reply", markdown: "**Reply**")
+      return (try JSONSerialization.data(withJSONObject: post), try makeHTTPResponse(for: request, statusCode: 200))
     }
     let result = try await client.publish("**Reply**", replyTo: .init(id: 1, accessHash: "parent"), credentials: .init(accountID: 7, token: "test"))
     #expect(result == .init(id: 2, accessHash: "reply"))

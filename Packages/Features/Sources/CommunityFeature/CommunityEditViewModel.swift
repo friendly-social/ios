@@ -1,4 +1,5 @@
 import CommunityEditorFeature
+import CommunityMarkdownService
 import CommunityProfileService
 import CommunityService
 import Dependencies
@@ -67,13 +68,13 @@ public final class CommunityEditViewModel: Identifiable {
     isSaving = true
     error = nil
     requiresRetryConfirmation = false
-    let text = editor.markdown
+    let rich = editedRichText()
     defer { isSaving = false }
     do {
-      try await service.edit(post.id, text)
+      let updated = try await service.edit(id: post.id, rich: rich)
       guard isCurrentSession() else { return }
       isSaved = true
-      await onSaved(post.replacingText(text))
+      await onSaved(updated)
     } catch is CancellationError {
     } catch CommunityError.unauthorized {
       guard isCurrentSession() else { return }
@@ -94,3 +95,12 @@ public final class CommunityEditViewModel: Identifiable {
 }
 
 extension CommunityEditViewModel: HashableObject {}
+
+private extension CommunityEditViewModel {
+  func editedRichText() -> CommunityRichText {
+    let markdown = editor.markdown
+    let identifiers = CommunityEntityReferences(source: markdown).ids
+    let entities = post.rich?.entities.filter { identifiers.contains($0.key) } ?? [:]
+    return .init(markdown: markdown, entities: entities)
+  }
+}
