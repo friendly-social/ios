@@ -11,10 +11,13 @@ struct CommunityFeedRedesignTests {
   @MainActor @Test func feedUsesInjectedPreparation() async {
     let post = CommunityPost.awaitingDetails(.init(
       descriptor: .init(id: 1, accessHash: "post"), text: "Injected"))
-    let preparation = CommunityFeedPreparationService { source in
-      #expect(source == "Injected")
-      return nil
-    }
+    let preparation = CommunityFeedPreparationService(
+      prepareDocument: { source in
+        #expect(source == "Injected")
+        return nil
+      },
+      prepareRichDocument: { _, _ in nil }
+    )
     let model = makeFeedModel(
       feedPreparation: preparation,
       service: makeService(list: { _ in

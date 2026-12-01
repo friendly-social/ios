@@ -8,14 +8,16 @@ struct CommunityFeedPost: Identifiable, Sendable {
 
   final class Content: Sendable {
     let source: String?
+    let rich: CommunityRichText?
     let document: MarkdownDocument?
 
     var excerpt: MarkdownExcerpt? {
       document.map(MarkdownExcerpt.init)
     }
 
-    init(source: String?, document: MarkdownDocument?) {
+    init(source: String?, document: MarkdownDocument?, rich: CommunityRichText? = nil) {
       self.source = source
+      self.rich = rich
       self.document = document
     }
   }

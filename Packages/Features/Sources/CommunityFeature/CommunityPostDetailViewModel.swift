@@ -329,10 +329,15 @@ private extension CommunityPostDetailViewModel {
   }
 
   private func row(_ post: CommunityPost, reusing previous: [CommunityFeedPost]) -> CommunityFeedPost {
-    if let cached = previous.first(where: { $0.id == post.id && $0.content.source == post.text }) {
+    if let cached = previous.first(where: {
+      $0.id == post.id && $0.content.source == post.text && $0.content.rich == post.rich
+    }) {
       return CommunityFeedPost(post: post, content: cached.content)
     }
-    return CommunityFeedPost(post: post, content: .init(source: post.text, document: nil))
+    return CommunityFeedPost(
+      post: post,
+      content: .init(source: post.text, document: nil, rich: post.rich)
+    )
   }
 
   private func prepareDetails(_ details: CommunityPostDetails, generation request: Int) async throws {
