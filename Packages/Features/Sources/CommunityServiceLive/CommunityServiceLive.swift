@@ -15,8 +15,8 @@ struct CommunityServiceLive: Sendable {
     try await perform { try await api.list(cursor, $0) }
   }
 
-  func edit(_ id: Int64, _ text: String) async throws {
-    try await perform { try await api.edit(id, text, $0) }
+  func edit(_ id: Int64, _ rich: CommunityRichText) async throws -> CommunityPost {
+    try await perform { try await api.edit(id: id, rich: rich, credentials: $0) }
   }
 
   func delete(_ id: Int64) async throws {

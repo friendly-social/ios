@@ -22,18 +22,40 @@ struct ActivityPageResponse: Decodable {
   }
 
   struct PostResponse: Decodable {
+    enum Kind: String, Decodable { case plain, deleted }
+
+    let type: Kind?
     let id: Int64
     let accessHash: String
     let instant: String
-    let text: String
-    let owner: OwnerResponse
-    let edited: Bool
+    let rich: RichResponse?
+    let owner: OwnerResponse?
+    let edited: Bool?
 
     func value() throws -> CommunityPost {
-      .published(.init(
-        descriptor: .init(id: id, accessHash: accessHash), text: text,
-        owner: owner.value, date: try parseDate(instant), edited: edited))
+      let descriptor = PostDescriptor(id: id, accessHash: accessHash)
+      let date = try parseDate(instant)
+      if type == .deleted { return .deleted(.init(descriptor: descriptor, date: date)) }
+      guard let rich, let owner, let edited else { throw ActivityError.invalidResponse }
+      return .published(.init(
+        descriptor: descriptor, rich: rich.value, owner: owner.value, date: date, edited: edited))
     }
+  }
+
+  struct RichResponse: Decodable {
+    let markdown: String
+    let entities: [String: EntityResponse]
+
+    var value: CommunityRichText {
+      .init(markdown: markdown, entities: entities.mapValues { .mention($0.user.value) })
+    }
+  }
+
+  struct EntityResponse: Decodable {
+    enum Kind: String, Decodable { case mention }
+
+    let type: Kind
+    let user: OwnerResponse
   }
 
   struct OwnerResponse: Decodable {
@@ -59,7 +81,7 @@ private extension ActivityPageResponse.EventResponse {
     let content: ActivityEvent.Content
     switch type {
     case "new_reply":
-      guard let post else { throw ActivityError.invalidResponse }
+      guard let post, post.type != .deleted else { throw ActivityError.invalidResponse }
       content = .reply(try post.value())
     case "indirect_replies":
       guard let post, let commonDenominator else { throw ActivityError.invalidResponse }

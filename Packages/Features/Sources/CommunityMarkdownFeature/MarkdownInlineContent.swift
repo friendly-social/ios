@@ -6,12 +6,25 @@ struct MarkdownInlineContent: Identifiable {
   let kind: MarkdownDocument.Inline.Kind
 
   static func make(_ content: [MarkdownDocument.Inline]) -> [Self] {
-    content.enumerated().compactMap { index, inline in
-      guard case let .text(text) = inline.kind else { return Self(id: inline.id, kind: inline.kind) }
-      let displayed = textWithoutImageSeparators(text, at: index, in: content)
-      guard !displayed.characters.isEmpty else { return nil }
-      return Self(id: inline.id, kind: .text(displayed))
+    var result: [Self] = []
+    for (index, inline) in content.enumerated() {
+      let text: AttributedString
+      switch inline.kind {
+      case let .text(value): text = textWithoutImageSeparators(value, at: index, in: content)
+      case let .mention(name): text = name
+      case .image:
+        result.append(Self(id: inline.id, kind: inline.kind))
+        continue
+      }
+      guard !text.characters.isEmpty else { continue }
+      if let last = result.last, case var .text(previous) = last.kind {
+        previous.append(text)
+        result[result.count - 1] = Self(id: last.id, kind: .text(previous))
+      } else {
+        result.append(Self(id: inline.id, kind: .text(text)))
+      }
     }
+    return result
   }
 }
 
@@ -34,7 +47,7 @@ extension MarkdownDocument.Inline.Kind {
   var isImage: Bool {
     switch self {
     case .image: true
-    case .text: false
+    case .text, .mention: false
     }
   }
 }

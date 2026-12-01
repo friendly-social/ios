@@ -121,7 +121,7 @@ struct CommunityPublicationTests {
     await model.restore()
     model.editor.loadSource(" \n ")
     await model.publish()
-    model.editor.loadSource(String(repeating: "😀", count: 2049))
+    model.editor.loadSource(String(repeating: "😀", count: 5121))
     await model.publish()
     #expect(state.calls == 0)
   }
@@ -215,24 +215,18 @@ private final class MemoryDraft {
 }
 
 struct CommunityLiveTests {
-  @Test func decodesPlainAndDeletedPosts() throws {
-    let json = #"{"data":[{"id":1,"accessHash":"a","type":"plain","text":"**Текст**","owner":{"id":7,"accessHash":"owner-hash","nickname":"Alex"},"edited":false,"instant":"2026-09-23T12:30:00.123456Z"},{"id":2,"accessHash":"b","type":"deleted","instant":"2026-09-23T12:30:00Z"}],"nextId":"cursor"}"#
-    let page = try JSONDecoder().decode(CommunityPageResponse.self, from: Data(json.utf8)).page
-    #expect(page.data.map(\.id) == [1, 2])
-    #expect(page.data[0].owner?.nickname == "Alex")
-    #expect(page.data[1].text == nil)
-    #expect(page.nextId == "cursor")
-  }
-
   @Test func requestMatchesBackendContract() async throws {
     let client = makeCommunityApi { request in
       #expect(request.url?.path == "/community")
       #expect(request.httpMethod == "POST")
       #expect(request.value(forHTTPHeaderField: "X-Token") == "test-token")
       #expect(request.value(forHTTPHeaderField: "X-User-Id") == "7")
-      let body = try JSONDecoder().decode([String: String].self, from: #require(request.httpBody))
-      #expect(body == ["text": "**Привет**"])
-      return (Data(#"{"id":42,"accessHash":"hash"}"#.utf8), try makeHTTPResponse(for: request, statusCode: 200))
+      let data = try #require(request.httpBody)
+      let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+      let rich = try #require(body["rich"] as? [String: Any])
+      #expect(rich["markdown"] as? String == "**Привет**")
+      #expect((rich["entities"] as? [String: Any])?.isEmpty == true)
+      return (try communityPostJSON(markdown: "**Привет**"), try makeHTTPResponse(for: request, statusCode: 200))
     }
     let result = try await client.publish("**Привет**", credentials: .init(accountID: 7, token: "test-token"))
     #expect(result == PostDescriptor(id: 42, accessHash: "hash"))
@@ -241,14 +235,15 @@ struct CommunityLiveTests {
   @Test func listDecodesConcretePlainPostsWithoutType() async throws {
     let client = makeCommunityApi { request in
       #expect(request.url?.path == "/community/list")
-      let json = #"{"data":[{"id":1,"accessHash":"a","text":"**Текст**","owner":{"id":7,"accessHash":"owner-hash","nickname":"Alex"},"edited":false,"instant":"2026-09-23T12:30:00.123456Z"}],"nextId":null}"#
-      return (Data(json.utf8), try makeHTTPResponse(for: request, statusCode: 200))
+      let post = communityPostPayload(id: 1, markdown: "Hi ![](friendly://entity?id=0)", mentions: true)
+      let data = try JSONSerialization.data(withJSONObject: ["data": [post], "nextId": "1"])
+      return (data, try makeHTTPResponse(for: request, statusCode: 200))
     }
     let page = try await client.list(cursor: nil, credentials: .init(accountID: 7, token: "test-token"))
     #expect(page.data.count == 1)
     guard case .published = page.data.first else { Issue.record("Expected a published post"); return }
-    #expect(page.data.first?.text == "**Текст**")
-    #expect(page.nextId == nil)
+    #expect(page.data.first?.rich?.entities["0"] == .mention(.init(id: 7, accessHash: "hash", nickname: "Alex")))
+    #expect(page.nextId == "1")
   }
 
   @Test(arguments: [401, 400, 500]) func statusClassification(status: Int) async throws {
@@ -291,4 +286,23 @@ struct CommunityLiveTests {
     let removed = await iterator.next()
     #expect(removed == .some(nil))
   }
+}
+
+func communityPostJSON(markdown: String, edited: Bool = false, mentions: Bool = false) throws -> Data {
+  try JSONSerialization.data(withJSONObject: communityPostPayload(markdown: markdown, edited: edited, mentions: mentions))
+}
+
+func communityPostPayload(
+  id: Int64 = 42, accessHash: String = "hash", markdown: String, edited: Bool = false, mentions: Bool = false
+) -> [String: Any] {
+  let user: [String: Any] = [
+    "id": 7, "accessHash": "hash", "nickname": "Alex", "avatar": NSNull(),
+    "email": NSNull(), "description": "", "interests": [], "socialLink": NSNull(), "friendship": "none",
+  ]
+  let entities: [String: Any] = mentions ? ["0": ["type": "mention", "user": user]] : [:]
+  return [
+    "id": id, "accessHash": accessHash, "instant": "2026-09-23T12:30:00.123456Z",
+    "edited": edited, "owner": user, "replyPreviews": [], "newUnreadId": NSNull(),
+    "rich": ["markdown": markdown, "entities": entities],
+  ]
 }

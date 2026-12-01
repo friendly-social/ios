@@ -66,12 +66,9 @@ public struct MarkdownExcerpt: Sendable {
         guard !truncated else { break }
         switch inline.kind {
         case let .text(text):
-          let plain = String(text.characters)
-          let prefix = trim(plain)
-          let end = text.characters.index(text.startIndex, offsetBy: prefix.count)
-          var visible = AttributedString(text[text.startIndex..<end])
-          if truncated { visible.append(AttributedString("…")) }
-          result.append(.init(id: inline.id, kind: .text(visible)))
+          result.append(.init(id: inline.id, kind: .text(visibleText(text))))
+        case let .mention(name):
+          result.append(.init(id: inline.id, kind: .mention(visibleText(name))))
         case .image:
           guard images > Constants.zero else { truncated = true; break }
           images -= Constants.one
@@ -79,6 +76,14 @@ public struct MarkdownExcerpt: Sendable {
         }
       }
       return result
+    }
+
+    private mutating func visibleText(_ text: AttributedString) -> AttributedString {
+      let prefix = trim(String(text.characters))
+      let end = text.characters.index(text.startIndex, offsetBy: prefix.count)
+      var visible = AttributedString(text[text.startIndex..<end])
+      if truncated { visible.append(AttributedString("…")) }
+      return visible
     }
 
     mutating func trim(_ text: String) -> String {

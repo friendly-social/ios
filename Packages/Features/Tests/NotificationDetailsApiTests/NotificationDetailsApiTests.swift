@@ -40,7 +40,7 @@ struct NotificationDetailsApiTests {
   @Test func replyNotificationIncludesTheExactReplyDescriptor() async throws {
     let body = """
     {"type":"new_reply","post":{"type":"plain","id":12,"accessHash":"reply-hash",
-      "owner":{"nickname":"Kai"},"text":"Thanks!"}}
+      "owner":{"nickname":"Kai"},"rich":{"markdown":"Thanks!","entities":{}} }}
     """
     let api = makeAPI { _ in HTTPResponse(data: Data(body.utf8), statusCode: 200) }
     let target = try await api.content(id: 42, session: makeSession()).target
@@ -72,18 +72,30 @@ struct NotificationDetailsApiTests {
     #expect(details == .friendRequest(nickname: "Аня", isMutual: isMutual))
   }
 
-  @Test func decodesReplyAndRejectsDeletedPost() async throws {
+  @Test func decodesReplyText() async throws {
     let session = try makeSession()
     let reply = """
-    {"type":"new_reply","post":{"type":"plain","owner":{"nickname":"Kai"},"text":"Thanks!"}}
+    {"type":"new_reply","post":{"type":"plain","owner":{"nickname":"Kai"},"rich":{"markdown":"Thanks!","entities":{}} }}
     """
     let api = makeAPI { _ in HTTPResponse(data: Data(reply.utf8), statusCode: 200) }
     let details = try await api.content(id: 42, session: session).details
     #expect(details == .reply(nickname: "Kai", text: "Thanks!"))
-    let deleted = """
-    {"type":"new_reply","post":{"type":"deleted",
-      "owner":{"nickname":"Kai"},"text":"Deleted reply"}}
-    """
+  }
+
+  @Test func deletedReplyIsUnavailable() async throws {
+    let session = try makeSession()
+    let api = makeAPI { _ in HTTPResponse(data: Data(), statusCode: 404) }
+    await #expect(throws: NotificationDetailsError.unavailable) {
+      try await api.content(id: 42, session: session).details
+    }
+  }
+
+  @Test func malformedSuccessWithDeletedPostIsRejected() async throws {
+    let session = try makeSession()
+    let deleted = #"""
+    {"type":"new_reply","post":{"type":"deleted","id":12,"accessHash":"reply-hash",
+      "instant":"2026-10-11T10:00:00Z","replyPreviews":[],"newUnreadId":null}}
+    """#
     let deletedAPI = makeAPI { _ in HTTPResponse(data: Data(deleted.utf8), statusCode: 200) }
     await #expect(throws: NotificationDetailsError.invalidResponse) {
       try await deletedAPI.content(id: 42, session: session).details
@@ -98,12 +110,27 @@ struct NotificationDetailsApiTests {
     }
   }
 
+  @Test func replyPreviewDisplaysMentionName() async throws {
+    let reply = #"""
+    {"type":"new_reply","post":{"type":"plain","id":12,"accessHash":"reply-hash",
+      "instant":"2026-10-11T10:00:00Z","edited":false,"replyPreviews":[],"newUnreadId":null,
+      "owner":{"id":9,"accessHash":"user-hash","nickname":"Kai","email":null,
+        "description":"Hi","interests":[],"avatar":null,"socialLink":null,"friendship":"none"},
+      "rich":{"markdown":"Hi ![](friendly://entity?id=0)","entities":{
+        "0":{"type":"mention","user":{"id":8,"accessHash":"mention-hash","nickname":"Аня","email":null,
+          "description":"Hello","interests":[],"avatar":null,"socialLink":null,"friendship":"friends"}}}}}}
+    """#
+    let api = makeAPI { _ in HTTPResponse(data: Data(reply.utf8), statusCode: 200) }
+    let details = try await api.content(id: 42, session: makeSession()).details
+    #expect(details == .reply(nickname: "Kai", text: "Hi @Аня"))
+  }
+
   @Test func decodesReplySenderAvatar() async throws {
     let hash = String(repeating: "a", count: FileAccessHash.length)
     let reply = """
     {"type":"new_reply","post":{"type":"plain","owner":{
       "id":9,"nickname":"Kai","avatar":{"id":4,"accessHash":"\(hash)"}
-    },"text":"Thanks!"}}
+    },"rich":{"markdown":"Thanks!","entities":{}} }}
     """
     let api = makeAPI { _ in HTTPResponse(data: Data(reply.utf8), statusCode: 200) }
     let details = try await api.content(id: 42, session: makeSession()).details
@@ -135,7 +162,7 @@ struct NotificationDetailsApiTests {
     let reply = """
     {"type":"new_reply","post":{"type":"plain","owner":{
       "id":9,"nickname":"Kai","avatar":{"id":4,"accessHash":"invalid"}
-    },"text":"Thanks!"}}
+    },"rich":{"markdown":"Thanks!","entities":{}} }}
     """
     let api = makeAPI { _ in HTTPResponse(data: Data(reply.utf8), statusCode: 200) }
     let details = try await api.content(id: 42, session: makeSession()).details

@@ -10,9 +10,11 @@ public struct CommunityApiLive: Sendable {
   @Dependency(HTTPClient.self) private var client
 
   public func publish(_ text: String, replyTo: PostDescriptor? = nil, credentials: CommunityCredentials) async throws -> PostDescriptor {
-    struct Body: Encodable { let text: String; let replyTo: PostDescriptor? }
+    struct Reply: Encodable { let post: PostDescriptor; let continueThread: Bool }
+    struct Body: Encodable { let rich: RichPayload; let replyTo: Reply? }
     var request = request(path: "community", method: .post, credentials: credentials)
-    try request.encode(Body(text: text, replyTo: replyTo))
+    let reply = replyTo.map { Reply(post: $0, continueThread: false) }
+    try request.encode(Body(rich: .init(.init(markdown: text)), replyTo: reply))
     do {
       let response = try await perform(request)
       return try client.decode(response)
@@ -24,12 +26,25 @@ public struct CommunityApiLive: Sendable {
     }
   }
 
-  public func edit(id: Int64, text: String, credentials: CommunityCredentials) async throws {
-    struct Field: Encodable { let value: String }
-    struct Body: Encodable { let text: Field }
+  public func edit(
+    id: Int64,
+    text: CommunityRichText,
+    credentials: CommunityCredentials
+  ) async throws -> CommunityPost {
+    struct Field: Encodable { let value: RichPayload }
+    struct Body: Encodable { let rich: Field }
     var request = request(path: "community/\(id)/edit", method: .post, credentials: credentials)
-    try request.encode(Body(text: Field(value: text)))
-    try await mutate(request)
+    try request.encode(Body(rich: Field(value: .init(text))))
+    do {
+      let response = try await perform(request)
+      let post = try client.decode(CommunityPostResponse.self, from: response).post
+      guard case .published = post, post.id == id else { throw CommunityError.outcomeUnknown }
+      return post
+    } catch let error as CommunityError {
+      throw error
+    } catch {
+      throw CommunityError.outcomeUnknown
+    }
   }
 
   public func delete(id: Int64, credentials: CommunityCredentials) async throws {
@@ -126,6 +141,25 @@ private extension CommunityApiLive {
     case 401: throw CommunityError.unauthorized
     case 400..<500: throw CommunityError.rejected(response.statusCode)
     default: throw CommunityError.outcomeUnknown
+    }
+  }
+}
+
+private struct RichPayload: Encodable {
+  struct Entity: Encodable {
+    let type = "mention"
+    let userId: Int64
+  }
+
+  let markdown: String
+  let entities: [String: Entity]
+
+  init(_ rich: CommunityRichText) {
+    markdown = rich.markdown
+    entities = rich.entities.mapValues { entity in
+      switch entity {
+      case let .mention(user): Entity(userId: user.id)
+      }
     }
   }
 }

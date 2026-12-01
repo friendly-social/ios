@@ -108,13 +108,19 @@ import UIKit
   }
 
   @Test func limitCountsSerializedUTF16() {
-    let editor = makeEditor(String(repeating: "😀", count: 2048))
-    expectNoDifference(editor.model.utf16Count, 4096)
+    let editor = makeEditor(String(repeating: "😀", count: 5120))
+    expectNoDifference(editor.model.utf16Count, 10_240)
     #expect(editor.model.canPublish)
-    editor.model.setSelection(NSRange(location: 0, length: 4096))
+    editor.model.setSelection(NSRange(location: 0, length: 10_240))
     editor.model.toggle(.bold)
-    expectNoDifference(editor.model.utf16Count, 4100)
+    expectNoDifference(editor.model.utf16Count, 10_244)
     #expect(!editor.model.canPublish)
+  }
+
+  @Test func characterLimitMatchesBackendBoundary() {
+    #expect(CommunityEditorViewModel.isPublishable(String(repeating: "a", count: 4097)))
+    #expect(CommunityEditorViewModel.isPublishable(String(repeating: "a", count: 10_240)))
+    #expect(!CommunityEditorViewModel.isPublishable(String(repeating: "a", count: 10_241)))
   }
 
   @Test func formattingSupportsUndoRedo() {

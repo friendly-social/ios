@@ -140,7 +140,7 @@ struct CommunityDiscussionTests {
 
   @Test func detailDecodesDirectRepliesWithoutFlatteningThread() throws {
     let payload = """
-      {"post": {"id": 1, "accessHash": "root", "type": "plain", "text": "Root", "edited": false,
+      {"post": {"id": 1, "accessHash": "root", "type": "plain", "rich": {"markdown": "Root", "entities": {}}, "edited": false,
         "instant": "2026-09-23T10:30:00Z", "owner": {"id": 7, "accessHash": "owner", "nickname": "Alex"}},
        "upstream": [], "replies": {"data": [
          {"type": "single", "post": {"id": 2, "accessHash": "a", "type": "deleted", "instant": "2026-09-23T10:30:00Z"}},

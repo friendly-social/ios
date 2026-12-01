@@ -22,6 +22,16 @@ struct CommunityPreparedContentTests {
     expectNoDifference(calls.withLock { $0 }, 1)
   }
 
+  @Test func changedMentionInvalidatesPreparedContent() async throws {
+    var preparation = CommunityFeedPreparationService()
+    preparation.prepareRichDocument = { await MarkdownDocument.prepare(source: $0, mentions: $1) }
+    let first = try await preparation.prepare([mentionedPost("Alice")], reusing: [])
+    let second = try await preparation.prepare([mentionedPost("Bob")], reusing: first)
+    #expect(first[0].content !== second[0].content)
+    #expect(first[0].content.document?.plainText == "Hello @Alice")
+    #expect(second[0].content.document?.plainText == "Hello @Bob")
+  }
+
   @Test func detailReusesTheDocumentPassedFromTheFeed() async {
     let post = post()
     let row = await CommunityFeedPreparationService.fixture.prepare(post)
@@ -46,7 +56,13 @@ struct CommunityPreparedContentTests {
     let row = await CommunityFeedPreparationService.fixture.prepare(original)
     var service = CommunityService()
     service.markRead = { _ in }
-    service.edit = { _, _ in }
+    service.edit = { _, rich in
+      .published(.init(
+        descriptor: original.descriptor, rich: rich,
+        owner: .init(id: 7, accessHash: "owner", nickname: "Author"),
+        date: .distantPast, edited: true
+      ))
+    }
     let details = CommunityPostDetails(post: original, upstream: [], replies: .init(data: [], nextId: nil))
     let model = makeDetailModel(post: original, selectedRow: row, service: service, initialDetails: details)
     defer { model.stop() }
@@ -67,6 +83,15 @@ struct CommunityPreparedContentTests {
 }
 
 private extension CommunityPreparedContentTests {
+  private func mentionedPost(_ nickname: String) -> CommunityPost {
+    let owner = CommunityPost.Owner(id: 3, accessHash: "user", nickname: nickname, avatar: nil)
+    return .published(.init(
+      descriptor: .init(id: 1, accessHash: "post"),
+      rich: .init(markdown: "Hello ![](friendly://entity?id=0)", entities: ["0": .mention(owner)]),
+      owner: owner, date: .now, edited: false
+    ))
+  }
+
   private func post() -> CommunityPost {
     .awaitingDetails(.init(descriptor: .init(id: 1, accessHash: "fixture"), text: "Hello **world**"))
   }

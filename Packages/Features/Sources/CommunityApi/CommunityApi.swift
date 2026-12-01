@@ -4,7 +4,11 @@ import DependenciesMacros
 @DependencyClient
 public struct CommunityApi: Sendable {
   public var publish: @Sendable (String, PostDescriptor?, CommunityCredentials) async throws -> PostDescriptor
-  public var edit: @Sendable (Int64, String, CommunityCredentials) async throws -> Void
+  public var edit: @Sendable (
+    _ id: Int64,
+    _ rich: CommunityRichText,
+    _ credentials: CommunityCredentials
+  ) async throws -> CommunityPost
   public var delete: @Sendable (Int64, CommunityCredentials) async throws -> Void
   public var list: @Sendable (String?, CommunityCredentials) async throws -> CommunityPage
   public var details: @Sendable (PostDescriptor, CommunityCredentials) async throws -> CommunityPostDetails

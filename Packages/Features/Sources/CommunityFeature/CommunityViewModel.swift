@@ -112,6 +112,7 @@ public final class CommunityViewModel {
     guard feedPosts.contains(where: { $0.id == updated.id }) else { return }
     let prepared = await feedPreparation.prepare(updated)
     guard isCurrentSession() else { return }
+    invalidateLoad()
     feedPosts = feedPosts.map { $0.id == updated.id ? prepared : $0 }
     pendingPosts = pendingPosts.map { $0.id == updated.id ? updated : $0 }
   }
@@ -206,19 +207,8 @@ public final class CommunityViewModel {
   }
 
   private func applyEditedPost(_ updated: CommunityPost) async {
+    await applyDetailMutation(updated)
     guard isCurrentSession() else { return }
-    invalidateLoad()
-    guard let text = updated.text else { return }
-    let prepared = await feedPreparation.prepare(updated)
-    guard isCurrentSession() else { return }
-    invalidateLoad()
-    feedPosts = feedPosts.map {
-      $0.id == updated.id
-        ? CommunityFeedPost(post: $0.post.replacingText(text), content: prepared.content) : $0
-    }
-    pendingPosts = pendingPosts.map {
-      $0.id == updated.id ? $0.replacingText(text) : $0
-    }
     notice = nil
   }
 

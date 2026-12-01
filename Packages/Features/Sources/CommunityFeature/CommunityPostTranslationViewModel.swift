@@ -135,7 +135,9 @@ private extension CommunityPostTranslationViewModel {
   }
 
   private func resetContentIfNeeded(_ original: CommunityFeedPost.Content) {
-    if self.original?.source != original.source || translation == nil {
+    let sourceChanged = self.original?.source != original.source
+    let richChanged = self.original?.rich != original.rich
+    if sourceChanged || richChanged || translation == nil {
       content = original
       translation = nil
       preparedVersions = [:]
@@ -150,7 +152,11 @@ private extension CommunityPostTranslationViewModel {
           let text = entry.translations[language], let original else { return nil }
     if let cached = preparedVersions[language] { return cached }
     guard let document = try? original.document?.replacingTextSegments(with: text) else { return nil }
-    return CommunityFeedPost.Content(source: original.source, document: document)
+    return CommunityFeedPost.Content(
+      source: original.source,
+      document: document,
+      rich: original.rich
+    )
   }
 
   private func apply(_ entry: PostTranslation, content prepared: CommunityFeedPost.Content?) {

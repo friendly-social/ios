@@ -4,10 +4,10 @@ import Foundation
 import Testing
 
 struct CommunityPostMetadataTests {
-  @Test(arguments: ["text", "owner", "edited", "instant"])
+  @Test(arguments: ["rich", "owner", "edited", "instant"])
   func publishedPostRejectsMissingRequiredFields(field: String) throws {
     var object: [String: Any] = [
-      "id": 1, "accessHash": "hash", "type": "plain", "text": "Hello",
+      "id": 1, "accessHash": "hash", "type": "plain", "rich": ["markdown": "Hello", "entities": [:]],
       "owner": ["id": 7, "accessHash": "owner-hash", "nickname": "Alex"],
       "edited": false, "instant": "2026-09-23T10:30:00Z",
     ]
@@ -23,7 +23,7 @@ struct CommunityPostMetadataTests {
     var owner: [String: Any] = ["id": 7, "accessHash": "hash", "nickname": "Alex"]
     owner.removeValue(forKey: field)
     let data = try JSONSerialization.data(withJSONObject: [
-      "id": 1, "accessHash": "hash", "text": "Hello", "owner": owner,
+      "id": 1, "accessHash": "hash", "rich": ["markdown": "Hello", "entities": [:]], "owner": owner,
       "edited": false, "instant": "2026-09-23T10:30:00Z",
     ])
     #expect(throws: DecodingError.self) {
@@ -50,7 +50,7 @@ struct CommunityPostMetadataTests {
 
   @Test func decodesAuthorAvatarAndFractionalTimestamp() throws {
     let page = try JSONDecoder().decode(CommunityPageResponse.self, from: Data(#"""
-      {"data":[{"id":1,"accessHash":"post-hash","text":"Hello","edited":true,
+      {"data":[{"id":1,"accessHash":"post-hash","rich":{"markdown":"Hello","entities":{}},"edited":true,
       "instant":"2026-09-23T10:30:00.123456Z",
       "owner":{"id":7,"accessHash":"user-hash","nickname":"Автор",
       "avatar":{"id":9,"accessHash":"file-hash"}}}],"nextId":null}
@@ -71,6 +71,25 @@ struct CommunityPostMetadataTests {
     ])
     let post = try JSONDecoder().decode(CommunityPostResponse.self, from: data).post
     #expect(post.date == Date(timeIntervalSince1970: 1_790_159_400))
+  }
+
+  @Test func decodesMentionAndRejectsUnknownEntities() throws {
+    let owner: [String: Any] = ["id": 7, "accessHash": "owner", "nickname": "Alex"]
+    var entity: [String: Any] = ["type": "mention", "user": owner]
+    var object: [String: Any] = [
+      "id": 1, "accessHash": "hash", "owner": owner, "edited": false,
+      "instant": "2026-09-23T10:30:00Z",
+      "rich": ["markdown": "Hi ![](friendly://entity?id=0)", "entities": ["0": entity]],
+    ]
+    let data = try JSONSerialization.data(withJSONObject: object)
+    let post = try JSONDecoder().decode(CommunityPostResponse.self, from: data).post
+    #expect(post.rich?.entities["0"] == .mention(.init(id: 7, accessHash: "owner", nickname: "Alex")))
+    entity["type"] = "future"
+    object["rich"] = ["markdown": "Hi", "entities": ["0": entity]]
+    let unknown = try JSONSerialization.data(withJSONObject: object)
+    #expect(throws: DecodingError.self) {
+      try JSONDecoder().decode(CommunityPostResponse.self, from: unknown)
+    }
   }
 
   @Test func localPostHasNoInventedAuthorOrTimestamp() {

@@ -28,22 +28,23 @@ struct CommunityThreadApiTests {
     model.select(post(1))
     await model.load()
     #expect(model.replyGroups.map { $0.rows.map(\.id) } == [[2, 3]])
-    #expect(model.nextID == "next")
+    #expect(model.nextID == "3")
     await model.loadMore()
     #expect(model.replyGroups.map { $0.rows.map(\.id) } == [[2, 3], [4, 5], [6]])
     #expect(model.nextID == nil)
-    #expect(await server.paths.contains("/community/1/hash-1/replies2/next"))
+    #expect(await server.paths.contains("/community/1/hash-1/replies2/3"))
   }
 
   @Test func sameAuthorSiblingRepliesStaySeparate() async throws {
     let server = ThreadHTTPFixture()
     let service = try makeService(server: server)
-    let page = try await service.replies(post(1).descriptor, "siblings")
+    let page = try await service.replies(post(1).descriptor, "2")
     guard case let .single(first) = page.data[0], case let .single(second) = page.data[1] else {
       Issue.record("Sibling replies were grouped locally")
       return
     }
     #expect(first.owner == second.owner)
+    #expect(first.rich?.entities["0"] == .mention(.init(id: 7, accessHash: "hash", nickname: "Alex")))
     #expect(first.id == 2 && second.id == 3)
   }
 
@@ -119,30 +120,34 @@ private actor ThreadHTTPFixture {
     #expect(request.httpMethod == "POST")
     let bytes = try #require(request.httpBody)
     let body = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
-    let parent = try #require(body["replyTo"] as? [String: Any])
+    let reply = try #require(body["replyTo"] as? [String: Any])
+    let parent = try #require(reply["post"] as? [String: Any])
+    let rich = try #require(body["rich"] as? [String: Any])
+    #expect(reply["continueThread"] as? Bool == false)
+    #expect((rich["entities"] as? [String: Any])?.isEmpty == true)
     publications.append(try Publication(
       parentID: #require(parent["id"] as? Int64),
-      accessHash: #require(parent["accessHash"] as? String), text: #require(body["text"] as? String)))
-    let id = publications.count + 1
-    return try response(["id": id, "accessHash": "hash-\(id)"])
+      accessHash: #require(parent["accessHash"] as? String), text: #require(rich["markdown"] as? String)))
+    let id = Int64(publications.count + 1)
+    return try response(communityPostPayload(id: id, accessHash: "hash-\(id)", markdown: publications.last?.text ?? ""))
   }
 
   private func details(_ id: Int64) throws -> HTTPResponse {
     let replies: [[String: Any]] = id == 1 && publications.count == 2
       ? [["type": "thread", "thread": [payload(2), payload(3)]]] : []
     var page: [String: Any] = ["data": replies, "nextId": NSNull()]
-    if !replies.isEmpty { page["nextId"] = "next" }
+    if !replies.isEmpty { page["nextId"] = "3" }
     return try response(["post": payload(id), "upstream": (1..<id).map(payload), "replies": page])
   }
 
   private func page(cursor: String) throws -> HTTPResponse {
     let data: [[String: Any]]
     switch cursor {
-    case "next": data = [
+    case "3": data = [
       ["type": "thread", "thread": [payload(4), payload(5)]],
       ["type": "single", "post": payload(6)]
     ]
-    case "siblings": data = [
+    case "2": data = [
       ["type": "single", "post": payload(2)], ["type": "single", "post": payload(3)]
     ]
     case "empty": data = [["type": "thread", "thread": []]]
@@ -153,9 +158,10 @@ private actor ThreadHTTPFixture {
   }
 
   private func payload(_ id: Int64) -> [String: Any] {
-    ["id": id, "accessHash": "hash-\(id)", "type": "plain", "text": "Post \(id)",
-     "instant": "2026-10-25T10:00:00Z", "edited": false, "replyPreviews": [],
-     "newUnreadId": NSNull(), "owner": ["id": 7, "accessHash": "owner", "nickname": "Author"]]
+    let markdown = "Post \(id) ![](friendly://entity?id=0)"
+    var post = communityPostPayload(id: id, accessHash: "hash-\(id)", markdown: markdown, mentions: true)
+    post["type"] = "plain"
+    return post
   }
 
   private func response(_ object: [String: Any]) throws -> HTTPResponse {

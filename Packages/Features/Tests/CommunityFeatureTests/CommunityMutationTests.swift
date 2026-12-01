@@ -86,22 +86,24 @@ struct CommunityMutationTests {
     await model.saveButtonTapped()
     model.editor.loadSource(" \n")
     await model.saveButtonTapped()
-    model.editor.loadSource(String(repeating: "😀", count: 2049))
+    model.editor.loadSource(String(repeating: "😀", count: 5121))
     await model.saveButtonTapped()
     #expect(state.calls == 0)
   }
 
-  @Test func failedEditKeepsTextWithoutAutomaticRetry() async throws {
+  @Test(arguments: [CommunityError.rejected(400), .outcomeUnknown])
+  func failedEditKeepsTextWithoutAutomaticRetry(error: CommunityError) async throws {
     let state = MutationTestState()
     let model = makeEditModel(post: try post(), service: service(edit: { _, _ in
       await state.incrementCalls()
-      throw CommunityError.outcomeUnknown
+      throw error
     }))
-    model.editor.loadSource("Изменения")
+    let source = "Change ![](friendly://entity?id=0)"
+    model.editor.loadSource(source)
     await model.saveButtonTapped()
     #expect(state.calls == 1)
-    #expect(model.editor.markdown == "Изменения")
-    #expect(model.requiresRetryConfirmation)
+    #expect(model.editor.markdown == source)
+    #expect(model.requiresRetryConfirmation == (error == .outcomeUnknown))
     #expect(!model.isSaved)
     #expect(model.canSave)
     #expect(model.error != nil)
@@ -158,7 +160,7 @@ struct CommunityMutationTests {
     #expect(model.notice == nil)
     #expect(model.posts.first?.text == "Изменён")
     #expect(model.posts.first?.date != nil)
-    #expect(model.posts.first?.owner == nil)
+    #expect(model.posts.first?.owner?.id == 7)
   }
 
   @Test func newlyPublishedPostCanBeDeletedBeforeDetailsArrive() async throws {
@@ -193,7 +195,12 @@ struct CommunityMutationTests {
     #expect(model.posts.count == 1)
     state.voidCompletion?.resume()
     await save.value
-    #expect(model.posts.first == fullPost.replacingText("Правка"))
+    let updated = try #require(model.posts.first)
+    #expect(updated.text == "Правка")
+    #expect(updated.edited)
+    #expect(updated.descriptor == fullPost.descriptor)
+    #expect(updated.owner == fullPost.owner)
+    #expect(updated.date == fullPost.date)
   }
 
   @Test func deletedPostsCannotBeManagedOrEdited() async throws {
@@ -205,7 +212,6 @@ struct CommunityMutationTests {
     let editor = makeEditModel(post: deleted, service: service())
     editor.editor.loadSource("Нельзя восстановить редактированием")
     #expect(!editor.canSave)
-    #expect(deleted.replacingText("Text") == deleted)
   }
 
   @Test func successfulEditUpdatesFeedWithoutTouchingDraft() async throws {
@@ -220,6 +226,35 @@ struct CommunityMutationTests {
     #expect(model.posts.first?.edited == true)
     #expect(model.feedPosts.first?.content.source == "Изменён")
     #expect(model.feedPosts.first?.content.excerpt != nil)
+  }
+
+  @Test func reopeningFeedEditorUsesSavedEntities() async throws {
+    let owner = CommunityPost.Owner(id: 7, accessHash: "owner-hash", nickname: "Автор")
+    let descriptor = PostDescriptor(id: 42, accessHash: "post-hash")
+    let reference = "![](friendly://entity?id=0)"
+    let original = CommunityPost.published(.init(
+      descriptor: descriptor, rich: .init(markdown: "Hello \(reference)", entities: ["0": .mention(owner)]),
+      owner: owner, date: .distantPast, edited: false
+    ))
+    let updated = CommunityPost.published(.init(
+      descriptor: descriptor, text: "Saved", owner: owner, date: .distantPast, edited: true
+    ))
+    var client = service(list: { _ in .init(data: [original], nextId: nil) })
+    client.edit = { _, rich in
+      #expect(rich.entities.isEmpty)
+      return updated
+    }
+    let model = makeFeedModel(feedPreparation: .fixture, service: client, drafts: drafts, accountID: 7)
+    await model.load()
+    model.editButtonTapped(original)
+    let editor = try #require(model.destination?.editor)
+    editor.editor.loadSource("Hello")
+    await editor.saveButtonTapped()
+    model.sheetDestination = nil
+    let saved = try #require(model.posts.first)
+    #expect(saved == updated)
+    model.editButtonTapped(saved)
+    #expect(model.destination?.editor?.editor.markdown == "Saved")
   }
 
   @Test func deletionWaitsForSuccessAndRejectsDuplicateTap() async throws {
@@ -320,21 +355,21 @@ struct CommunityMutationTests {
 }
 
 struct CommunityMutationHTTPTests {
-  @Test(arguments: [401, 404, 500])
+  @Test(arguments: [400, 401, 404, 500])
   func mutationErrorsAreClassified(status: Int) async throws {
     let client = makeCommunityApi { request in
       (Data(), try makeHTTPResponse(for: request, statusCode: status))
     }
-    let expected: CommunityError = status == 401 ? .unauthorized : status == 404 ? .rejected(404) : .outcomeUnknown
+    let expected: CommunityError = status == 401 ? .unauthorized : status < 500 ? .rejected(status) : .outcomeUnknown
     await #expect(throws: expected) {
-      try await client.edit(id: 42, text: "Text", credentials: .init(accountID: 7, token: "test"))
+      try await client.edit(id: 42, text: .init(markdown: "Text"), credentials: .init(accountID: 7, token: "test"))
     }
     await #expect(throws: expected) {
       try await client.delete(id: 42, credentials: .init(accountID: 7, token: "test"))
     }
   }
 
-  @Test func editMatchesContractAndAcceptsEmptySuccessBody() async throws {
+  @Test func editMatchesContractAndDecodesTheSavedPost() async throws {
     let client = makeCommunityApi { request in
       #expect(request.url?.path == "/community/42/edit")
       #expect(request.httpMethod == "POST")
@@ -342,10 +377,30 @@ struct CommunityMutationHTTPTests {
       #expect(request.value(forHTTPHeaderField: "X-Token") == "test-token")
       let data = try #require(request.httpBody)
       let body = try JSONDecoder().decode(EditBody.self, from: data)
-      #expect(body.text.value == "**Текст**\n")
-      return (Data(), try makeHTTPResponse(for: request, statusCode: 200))
+      #expect(body.rich.value.markdown == "**Текст**\n")
+      return (try communityPostJSON(markdown: "Сохранено", edited: true), try makeHTTPResponse(for: request, statusCode: 200))
     }
-    try await client.edit(id: 42, text: "**Текст**\n", credentials: .init(accountID: 7, token: "test-token"))
+    let post = try await client.edit(
+      id: 42, text: .init(markdown: "**Текст**\n"), credentials: .init(accountID: 7, token: "test-token"))
+    #expect(post.text == "Сохранено")
+    #expect(post.edited)
+  }
+
+  @Test func editEncodesMentionAsUserID() async throws {
+    let client = makeCommunityApi { request in
+      let body = try JSONDecoder().decode(EditBody.self, from: #require(request.httpBody))
+      #expect(body.rich.value.markdown == "Hi ![](friendly://entity?id=0)")
+      #expect(body.rich.value.entities["0"]?.type == "mention")
+      #expect(body.rich.value.entities["0"]?.userId == 7)
+      return (try communityPostJSON(markdown: body.rich.value.markdown, edited: true, mentions: true),
+              try makeHTTPResponse(for: request, statusCode: 200))
+    }
+    let rich = CommunityRichText(
+      markdown: "Hi ![](friendly://entity?id=0)",
+      entities: ["0": .mention(.init(id: 7, accessHash: "hash", nickname: "Alex"))]
+    )
+    let post = try await client.edit(id: 42, text: rich, credentials: .init(accountID: 7, token: "test"))
+    #expect(post.rich == rich)
   }
 
   @Test func deleteMatchesContract() async throws {
@@ -360,8 +415,10 @@ struct CommunityMutationHTTPTests {
   }
 
   private struct EditBody: Decodable {
-    struct Field: Decodable { let value: String }
-    let text: Field
+    struct Rich: Decodable { let markdown: String; let entities: [String: Entity] }
+    struct Entity: Decodable { let type: String; let userId: Int64 }
+    struct Field: Decodable { let value: Rich }
+    let rich: Field
   }
 }
 
@@ -421,7 +478,14 @@ private extension CommunityMutationTests {
     var service = CommunityService()
     service.publish = { _ in throw CommunityError.unavailable }
     service.list = list
-    service.edit = edit
+    service.edit = { id, rich in
+      try await edit(id, rich.markdown)
+      return .published(.init(
+        descriptor: .init(id: id, accessHash: "post-hash"), rich: rich,
+        owner: .init(id: 7, accessHash: "owner-hash", nickname: "Автор"),
+        date: Date(timeIntervalSince1970: 1_790_159_400), edited: true
+      ))
+    }
     service.delete = delete
     return service
   }

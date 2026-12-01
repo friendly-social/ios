@@ -584,6 +584,6 @@ private extension CommunityEditorViewModel {
 }
 
 private enum Constants {
-  static let characterLimit = 4096
+  static let characterLimit = 10_240
   static let lineFeed: unichar = 10
 }

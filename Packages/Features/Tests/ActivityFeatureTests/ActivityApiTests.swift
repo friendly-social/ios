@@ -12,16 +12,18 @@ import Testing
 struct ActivityApiTests {
   @Test func decodesBackendReplyAndSendsSessionHeaders() async throws {
     let api = makeAPI { request in
-      #expect(request.url?.path == "/activity/list/cursor")
+      #expect(request.url?.path == "/activity/list/45")
       #expect(request.value(forHTTPHeaderField: "X-User-Id") == "7")
       #expect(request.value(forHTTPHeaderField: "X-Token") == "token")
       return .init(data: Data(payload.utf8), statusCode: 200)
     }
-    let page = try await api.list("cursor", credentials)
-    #expect(page.nextID == "next")
+    let page = try await api.list("45", credentials)
+    #expect(page.nextID == "42")
     #expect(page.events.count == 1)
     #expect(page.events.first?.post?.descriptor == .init(id: 30, accessHash: "reply-hash"))
     #expect(page.events.first?.post?.owner?.nickname == "Аня")
+    guard case let .published(post)? = page.events.first?.post else { Issue.record("Expected post"); return }
+    expectNoDifference(post.rich.entities["0"], .mention(.init(id: 9, accessHash: "hash", nickname: "Kai")))
     #expect(page.events.first?.post?.owner?.avatar?.id == 90)
     #expect(page.events.first?.isRead == false)
   }
@@ -72,16 +74,15 @@ struct ActivityApiTests {
     await #expect(throws: CommunityError.unauthorized) { try await api.list(nil, credentials) }
   }
 
-  @Test func decodesIndirectRepliesWithTheirDiscussionDestination() async throws {
-    let response = try #require(JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any])
-    let data = try #require(response["data"] as? [[String: Any]])
-    var item = try #require(data.first)
-    item["type"] = "indirect_replies"
-    var common = try #require(item["post"] as? [String: Any])
-    common["id"] = 20
-    item["commonDenominator"] = common
-    let body = try JSONSerialization.data(withJSONObject: ["data": [item]])
-    let api = makeAPI { _ in .init(data: body, statusCode: 200) }
+  @Test(arguments: [false, true])
+  func decodesIndirectRepliesWithTheirDiscussionDestination(postDeleted: Bool) async throws {
+    let postPayload = postDeleted ? deletedIndirectPost : plainIndirectPost
+    let body = """
+    {"data":[{"type":"indirect_replies","id":42,"instant":"2026-10-11T10:00:00Z","isRead":false,
+      "post":\(postPayload),"commonDenominator":{"type":"deleted","id":20,"accessHash":"discussion-hash",
+      "instant":"2026-10-11T09:00:00Z","replyPreviews":[],"newUnreadId":30}}],"nextId":null}
+    """
+    let api = makeAPI { _ in .init(data: Data(body.utf8), statusCode: 200) }
     let page = try await api.list(nil, credentials)
     let event = try #require(page.events.first)
     guard case let .indirectReplies(post, commonDenominator) = event.content else {
@@ -89,7 +90,8 @@ struct ActivityApiTests {
       return
     }
     expectNoDifference(post.id, 30)
-    expectNoDifference(commonDenominator.id, 20)
+    expectNoDifference(post.text, postDeleted ? nil : "Привет")
+    expectNoDifference(commonDenominator, .init(id: 20, accessHash: "discussion-hash"))
   }
 
   @Test(arguments: [false, true])
@@ -121,8 +123,11 @@ struct ActivityApiTests {
   }
 
   @Test func textPreviewOmitsMarkdownSyntaxAndDoesNotRenderImages() {
-    #expect(ActivityPreview.text("**Hello** ![mountains](https://example.com/a.png)") == "Hello mountains")
-    #expect(ActivityPreview.text(String(repeating: "a", count: 500)).count == 240)
+    #expect(ActivityPreview.text(.init(markdown: "**Hello** ![mountains](https://example.com/a.png)")) == "Hello mountains")
+    #expect(ActivityPreview.text(.init(markdown: String(repeating: "a", count: 500))).count == 240)
+    let owner = CommunityPost.Owner(id: 1, accessHash: "user", nickname: "Alice")
+    let rich = CommunityRichText(markdown: "Hi ![](friendly://entity?id=0)", entities: ["0": .mention(owner)])
+    #expect(ActivityPreview.text(rich) == "Hi @Alice")
   }
 }
 
@@ -140,8 +145,20 @@ private extension ActivityApiTests {
 
 private let payload = #"""
 {"data":[{"type":"new_reply","id":42,"instant":"2026-10-11T10:00:00.123456789Z","isRead":false,
-"post":{"id":30,"accessHash":"reply-hash","instant":"2026-10-11T10:00:00Z","text":"**Привет**","edited":false,
-"owner":{"id":8,"accessHash":"user-hash","nickname":"Аня","avatar":{"id":90,"accessHash":"avatar-hash"}}}}],"nextId":"next"}
+"post":{"id":30,"accessHash":"reply-hash","instant":"2026-10-11T10:00:00Z","rich":{"markdown":"**Привет** ![](friendly://entity?id=0)","entities":{"0":{"type":"mention","user":{"id":9,"accessHash":"hash","nickname":"Kai"}}}},"edited":false,
+"owner":{"id":8,"accessHash":"user-hash","nickname":"Аня","avatar":{"id":90,"accessHash":"avatar-hash"}},
+"replyPreviews":[],"newUnreadId":null}}],"nextId":"42"}
+"""#
+
+private let plainIndirectPost = #"""
+{"type":"plain","id":30,"accessHash":"reply-hash","instant":"2026-10-11T10:00:00Z",
+"rich":{"markdown":"Привет","entities":{}},"owner":{"id":8,"accessHash":"user-hash","nickname":"Аня"},
+"edited":false,"replyPreviews":[],"newUnreadId":null}
+"""#
+
+private let deletedIndirectPost = #"""
+{"type":"deleted","id":30,"accessHash":"reply-hash","instant":"2026-10-11T10:00:00Z",
+"replyPreviews":[],"newUnreadId":null}
 """#
 
 private let unknownPayload = #"""
