@@ -1,6 +1,8 @@
 import Foundation
 
 extension MarkdownDocument {
+  public var plainText: String { Self.plainText(blocks) }
+
   public var textSegments: [AttributedString] {
     var result: [AttributedString] = []
     _ = mappingText { result.append($0); return $0 }
@@ -19,6 +21,29 @@ extension MarkdownDocument {
 }
 
 private extension MarkdownDocument {
+  private static func plainText(_ blocks: [Block]) -> String {
+    blocks.map { block in
+      switch block.kind {
+      case let .paragraph(content), let .heading(_, content): plainText(content)
+      case let .quote(children): plainText(children)
+      case let .list(items): items.map { plainText($0.blocks) }.joined(separator: " ")
+      case let .code(_, text), let .unsupported(text): text
+      case let .table(table): table.rows.flatMap(\.cells).map(plainText).joined(separator: " ")
+      case .divider: ""
+      }
+    }.joined(separator: " ")
+  }
+
+  private static func plainText(_ inlines: [Inline]) -> String {
+    inlines.map { inline in
+      switch inline.kind {
+      case let .text(text): String(text.characters)
+      case let .mention(name): String(name.characters)
+      case let .image(_, alt, _, _): alt
+      }
+    }.joined()
+  }
+
   private enum TextReplacementError: Error { case countMismatch }
 
   private func mappingText(_ transform: (AttributedString) -> AttributedString) -> Self {

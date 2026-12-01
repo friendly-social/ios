@@ -24,6 +24,7 @@ public struct MarkdownDocument: Sendable {
     public let kind: Kind
     public enum Kind: Sendable {
       case text(AttributedString)
+      case mention(AttributedString)
       case image(url: URL?, alt: String, width: Double? = nil, height: Double? = nil)
     }
   }
@@ -48,17 +49,17 @@ public struct MarkdownDocument: Sendable {
   public let blocks: [Block]
 
   @concurrent
-  public static func prepare(source: String) async -> Self? {
-    try? Self(source: source)
+  public static func prepare(source: String, mentions: [String: String] = [:]) async -> Self? {
+    try? Self(source: source, mentions: mentions)
   }
 
   init(blocks: [Block]) {
     self.blocks = blocks
   }
 
-  public init(source: String) throws {
+  public init(source: String, mentions: [String: String] = [:]) throws {
     let document = Document(parsing: source, options: [.disableSmartOpts])
-    blocks = Self.blocks(in: document, path: "root")
+    blocks = Self.blocks(in: document, path: "root", mentions: mentions)
   }
 
   static func inlineText(in node: any Markup) -> AttributedString {
@@ -69,34 +70,40 @@ public struct MarkdownDocument: Sendable {
 }
 
 private extension MarkdownDocument {
-  private static func inlines(in node: any Markup) -> [Inline] {
-    var builder = MarkdownInlineBuilder()
+  private static func inlines(in node: any Markup, mentions: [String: String] = [:]) -> [Inline] {
+    var builder = MarkdownInlineBuilder(mentions: mentions)
     return builder.build(node)
   }
 
-  private static func blocks(in node: any Markup, path: String) -> [Block] {
+  private static func blocks(
+    in node: any Markup,
+    path: String,
+    mentions: [String: String]
+  ) -> [Block] {
     node.children.enumerated().map { offset, child in
       let id = "\(path).\(offset)"
       let kind: Block.Kind
       switch child {
       case let paragraph as Paragraph:
-        kind = .paragraph(inlines(in: paragraph))
+        kind = .paragraph(inlines(in: paragraph, mentions: mentions))
       case let heading as Heading:
-        kind = .heading(level: heading.level, content: inlines(in: heading))
+        kind = .heading(level: heading.level, content: inlines(in: heading, mentions: mentions))
       case let quote as BlockQuote:
-        kind = .quote(blocks(in: quote, path: id))
+        kind = .quote(blocks(in: quote, path: id, mentions: mentions))
       case let list as OrderedList:
-        kind = .list(items(in: list, path: id, start: Int(list.startIndex)))
+        kind = .list(items(in: list, path: id, start: Int(list.startIndex), mentions: mentions))
       case let list as UnorderedList:
-        kind = .list(items(in: list, path: id, start: nil))
+        kind = .list(items(in: list, path: id, start: nil, mentions: mentions))
       case let code as CodeBlock:
         kind = .code(language: code.language, text: code.code)
       case let table as Markdown.Table:
-        kind = .table(makeTable(table))
+        kind = .table(makeTable(table, mentions: mentions))
       case is ThematicBreak:
         kind = .divider
       case let html as HTMLBlock:
-        if let image = HTMLImageParser.parse(html.rawHTML) {
+        if let content = mentionBlock(html.rawHTML, mentions: mentions) {
+          kind = .paragraph(content)
+        } else if let image = HTMLImageParser.parse(html.rawHTML) {
           kind = .paragraph([Inline(id: 0, kind: image)])
         } else {
           kind = .unsupported(html.rawHTML)
@@ -108,7 +115,19 @@ private extension MarkdownDocument {
     }
   }
 
-  private static func makeTable(_ table: Markdown.Table) -> Table {
+  private static func mentionBlock(_ source: String, mentions: [String: String]) -> [Inline]? {
+    guard let tag = CommunityEntityReference(openingTag: source),
+          let name = mentions[tag.id] else { return nil }
+    var suffix = source[tag.end...]
+    let closing = CommunityEntityReference.closingTag
+    if suffix.hasPrefix(closing) { suffix = suffix.dropFirst(closing.count) }
+    while suffix.last?.isNewline == true { suffix = suffix.dropLast() }
+    let mention = Inline(id: 0, kind: .mention(AttributedString("@" + name)))
+    guard !suffix.isEmpty else { return [mention] }
+    return [mention, Inline(id: 1, kind: .text(AttributedString(String(suffix))))]
+  }
+
+  private static func makeTable(_ table: Markdown.Table, mentions: [String: String]) -> Table {
     let alignments: [Table.Alignment] = table.columnAlignments.map {
       switch $0 {
       case .center: .center
@@ -116,21 +135,27 @@ private extension MarkdownDocument {
       default: .leading
       }
     }
-    let head = Table.Row(id: 0, cells: table.head.children.map { inlines(in: $0) })
+    let header = table.head.children.map { inlines(in: $0, mentions: mentions) }
+    let head = Table.Row(id: 0, cells: header)
     let rows = table.body.children.enumerated().map { index, row in
-      Table.Row(id: index + 1, cells: row.children.map { inlines(in: $0) })
+      Table.Row(id: index + 1, cells: row.children.map { inlines(in: $0, mentions: mentions) })
     }
     return Table(alignments: alignments, rows: [head] + rows)
   }
 
-  private static func items(in node: any Markup, path: String, start: Int?) -> [ListItem] {
+  private static func items(
+    in node: any Markup,
+    path: String,
+    start: Int?,
+    mentions: [String: String]
+  ) -> [ListItem] {
     node.children.enumerated().compactMap { index, child in
       guard let item = child as? Markdown.ListItem else { return nil }
       let checked: Bool? = item.checkbox.map { $0 == .checked }
       let id = "\(path).\(index)"
       return ListItem(
         id: id, marker: start.map { "\($0 + index)." } ?? "•", checked: checked,
-        blocks: blocks(in: item, path: id)
+        blocks: blocks(in: item, path: id, mentions: mentions)
       )
     }
   }
@@ -138,8 +163,12 @@ private extension MarkdownDocument {
 
 private struct MarkdownInlineBuilder {
   typealias Inline = MarkdownDocument.Inline
+  let mentions: [String: String]
   private var result: [Inline] = []
+  private var awaitsClosingTag = false
   private var pending = AttributedString()
+
+  init(mentions: [String: String]) { self.mentions = mentions }
 
   mutating func build(_ node: any Markup) -> [Inline] {
     for child in node.children { walk(child, attributes: AttributeContainer()) }
@@ -178,10 +207,25 @@ private extension MarkdownInlineBuilder {
     }
   }
 
+  private mutating func appendMention(_ name: String, attributes: AttributeContainer) {
+    flush()
+    let text = AttributedString("@" + name, attributes: attributes)
+    result.append(Inline(id: result.count, kind: .mention(text)))
+  }
+
   private mutating func walk(_ node: any Markup, attributes: AttributeContainer) {
     let attributes = Self.inlineAttributes(for: node, inheriting: attributes)
     switch node {
     case let image as Markdown.Image:
+      if let source = image.source, source.hasPrefix(CommunityEntityReference.imagePrefix) {
+        if let reference = CommunityEntityReference(imageSource: source),
+           let name = mentions[reference.id] {
+          appendMention(name, attributes: attributes)
+          return
+        }
+        pending.append(AttributedString(image.format(), attributes: attributes))
+        return
+      }
       flush()
       let url = image.source.flatMap(URL.init(string:)).flatMap { MarkdownCodec.isAllowedLink($0) ? $0 : nil }
       result.append(Inline(id: result.count, kind: .image(url: url, alt: image.plainText)))
@@ -196,6 +240,16 @@ private extension MarkdownInlineBuilder {
       pending.append(AttributedString("\n", attributes: attributes))
       return
     case let html as InlineHTML:
+      if awaitsClosingTag, html.rawHTML == CommunityEntityReference.closingTag {
+        awaitsClosingTag = false
+        return
+      }
+      if let tag = CommunityEntityReference(openingTag: html.rawHTML),
+         let name = mentions[tag.id] {
+        appendMention(name, attributes: attributes)
+        awaitsClosingTag = true
+        return
+      }
       if let image = HTMLImageParser.parse(html.rawHTML) {
         flush()
         result.append(Inline(id: result.count, kind: image))
