@@ -798,6 +798,7 @@ let package = Package(
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Models", package: "Domain"),
         .product(name: "Networking", package: "Infrastructure"),
+        "CommunityMarkdownService",
         "FilesApi",
         "NotificationDetailsApi",
       ]

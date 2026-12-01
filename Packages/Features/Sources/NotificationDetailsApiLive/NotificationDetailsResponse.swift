@@ -1,3 +1,4 @@
+import CommunityMarkdownService
 import FilesApi
 import Models
 import NotificationDetailsApi
@@ -19,7 +20,7 @@ struct NotificationDetailsResponse: Decodable {
     case .newReply:
       let post = try container.decode(Post.self, forKey: .post)
       guard post.type == .plain else { throw NotificationDetailsError.invalidResponse }
-      details = .reply(nickname: post.owner.nickname, text: post.text)
+      details = .reply(nickname: post.owner.nickname, text: post.rich.preview)
       target = Self.replyTarget(for: post)
       sender = post.owner
     }
@@ -94,6 +95,22 @@ private extension NotificationDetailsResponse {
     let accessHash: String?
     let type: Kind
     let owner: User
-    let text: String
+    let rich: Rich
+  }
+
+  private struct Rich: Decodable {
+    let markdown: String
+    let entities: [String: Entity]
+
+    var preview: String {
+      let mentions = entities.compactMapValues { $0.type == "mention" ? $0.user?.nickname : nil }
+      guard !mentions.isEmpty else { return markdown }
+      return (try? MarkdownDocument(source: markdown, mentions: mentions).plainText) ?? markdown
+    }
+  }
+
+  private struct Entity: Decodable {
+    let type: String?
+    let user: User?
   }
 }
