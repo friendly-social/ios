@@ -86,7 +86,7 @@ struct CommunityMutationTests {
     await model.saveButtonTapped()
     model.editor.loadSource(" \n")
     await model.saveButtonTapped()
-    model.editor.loadSource(String(repeating: "😀", count: 2049))
+    model.editor.loadSource(String(repeating: "😀", count: 5121))
     await model.saveButtonTapped()
     #expect(state.calls == 0)
   }
