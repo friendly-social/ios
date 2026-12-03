@@ -194,7 +194,7 @@ private extension MarkdownInlineView {
     switch inline.kind {
     case let .text(text):
       Text(text).fixedSize(horizontal: false, vertical: true)
-    case let .mention(name):
+    case let .mention(name, _):
       Text(name).foregroundStyle(.tint)
     case let .image(url, alt, width, height):
       MarkdownImageView(url: url, alt: alt, width: width, height: height)

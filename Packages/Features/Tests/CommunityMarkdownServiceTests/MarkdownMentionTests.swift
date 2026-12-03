@@ -22,10 +22,11 @@ struct MarkdownMentionTests {
     let source = "[![](friendly://entity?id=0)](https://example.com)"
     let document = try MarkdownDocument(source: source, mentions: ["0": "Alice"])
     guard case let .paragraph(inlines)? = document.blocks.first?.kind,
-          case let .mention(text)? = inlines.first?.kind else {
+          case let .mention(text, entityID)? = inlines.first?.kind else {
       Issue.record("Expected linked mention")
       return
     }
+    #expect(entityID == "0")
     #expect(text.link == URL(string: "https://example.com"))
   }
 

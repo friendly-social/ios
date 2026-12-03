@@ -24,7 +24,7 @@ public struct MarkdownDocument: Sendable {
     public let kind: Kind
     public enum Kind: Sendable {
       case text(AttributedString)
-      case mention(AttributedString)
+      case mention(AttributedString, entityID: String)
       case image(url: URL?, alt: String, width: Double? = nil, height: Double? = nil)
     }
   }
@@ -122,7 +122,7 @@ private extension MarkdownDocument {
     let closing = CommunityEntityReference.closingTag
     if suffix.hasPrefix(closing) { suffix = suffix.dropFirst(closing.count) }
     while suffix.last?.isNewline == true { suffix = suffix.dropLast() }
-    let mention = Inline(id: 0, kind: .mention(AttributedString("@" + name)))
+    let mention = Inline(id: 0, kind: .mention(AttributedString("@" + name), entityID: tag.id))
     guard !suffix.isEmpty else { return [mention] }
     return [mention, Inline(id: 1, kind: .text(AttributedString(String(suffix))))]
   }
@@ -207,10 +207,14 @@ private extension MarkdownInlineBuilder {
     }
   }
 
-  private mutating func appendMention(_ name: String, attributes: AttributeContainer) {
+  private mutating func appendMention(
+    _ name: String,
+    entityID: String,
+    attributes: AttributeContainer
+  ) {
     flush()
     let text = AttributedString("@" + name, attributes: attributes)
-    result.append(Inline(id: result.count, kind: .mention(text)))
+    result.append(Inline(id: result.count, kind: .mention(text, entityID: entityID)))
   }
 
   private mutating func walk(_ node: any Markup, attributes: AttributeContainer) {
@@ -220,7 +224,7 @@ private extension MarkdownInlineBuilder {
       if let source = image.source, source.hasPrefix(CommunityEntityReference.imagePrefix) {
         if let reference = CommunityEntityReference(imageSource: source),
            let name = mentions[reference.id] {
-          appendMention(name, attributes: attributes)
+          appendMention(name, entityID: reference.id, attributes: attributes)
           return
         }
         pending.append(AttributedString(image.format(), attributes: attributes))
@@ -246,7 +250,7 @@ private extension MarkdownInlineBuilder {
       }
       if let tag = CommunityEntityReference(openingTag: html.rawHTML),
          let name = mentions[tag.id] {
-        appendMention(name, attributes: attributes)
+        appendMention(name, entityID: tag.id, attributes: attributes)
         awaitsClosingTag = true
         return
       }

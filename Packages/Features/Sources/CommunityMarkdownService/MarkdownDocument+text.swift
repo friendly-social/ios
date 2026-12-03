@@ -38,7 +38,7 @@ private extension MarkdownDocument {
     inlines.map { inline in
       switch inline.kind {
       case let .text(text): String(text.characters)
-      case let .mention(name): String(name.characters)
+      case let .mention(name, _): String(name.characters)
       case let .image(_, alt, _, _): alt
       }
     }.joined()

@@ -11,7 +11,7 @@ struct MarkdownInlineContent: Identifiable {
       let text: AttributedString
       switch inline.kind {
       case let .text(value): text = textWithoutImageSeparators(value, at: index, in: content)
-      case let .mention(name): text = name
+      case let .mention(name, _): text = name
       case .image:
         result.append(Self(id: inline.id, kind: inline.kind))
         continue
