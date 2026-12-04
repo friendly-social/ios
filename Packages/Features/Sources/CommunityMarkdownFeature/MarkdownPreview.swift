@@ -12,11 +12,13 @@ public struct MarkdownPreview: View {
   private let source: String
   private let allowsImageViewing: Bool
   private let highlightsMention: @MainActor (String) -> Bool
+  private let onMentionTapped: ((String) -> Void)?
 
   public init(
     source: String,
     allowsImageViewing: Bool = false
   ) {
+    self.onMentionTapped = nil
     self.highlightsMention = { _ in false }
     self.source = source
     self.allowsImageViewing = allowsImageViewing
@@ -26,8 +28,10 @@ public struct MarkdownPreview: View {
   public init(
     document: MarkdownDocument,
     allowsImageViewing: Bool = false,
-    highlightsMention: @escaping @MainActor (String) -> Bool = { _ in false }
+    highlightsMention: @escaping @MainActor (String) -> Bool = { _ in false },
+    onMentionTapped: ((String) -> Void)? = nil
   ) {
+    self.onMentionTapped = onMentionTapped
     self.highlightsMention = highlightsMention
     self.source = ""
     self.allowsImageViewing = allowsImageViewing
@@ -45,6 +49,7 @@ private extension MarkdownPreview {
     Group {
       if let document {
         MarkdownBlocksView(blocks: document.blocks)
+          .environment(\.markdownMentionTapped, onMentionTapped)
       } else {
         Text(verbatim: source)
       }
@@ -174,8 +179,9 @@ private extension MarkdownBlockView {
 private struct MarkdownInlineView: View {
   @Environment(\.font) private var font
   @Environment(\.fontResolutionContext) private var fontContext
-  @Environment(\.lineSpacing) private var lineSpacing
   @Environment(\.markdownHighlightsMention) private var highlightsMention
+  @Environment(\.markdownMentionTapped) private var onMentionTapped
+  @Environment(\.openURL) private var openURL
   private let content: [MarkdownInlineContent]
 
   init(content: [MarkdownDocument.Inline]) { self.content = MarkdownInlineContent.make(content) }
@@ -201,10 +207,18 @@ private extension MarkdownInlineView {
   private func inlineView(_ inline: MarkdownInlineContent) -> some View {
     switch inline.kind {
     case let .text(runs):
-      paragraphText(runs)
-        .lineSpacing(runs.contains { if case .mention = $0 { true } else { false } }
-          ? Constants.mentionLineSpacing : lineSpacing)
-        .fixedSize(horizontal: false, vertical: true)
+      let text = paragraphText(runs).fixedSize(horizontal: false, vertical: true)
+      if runs.contains(where: { if case .mention = $0 { true } else { false } }) {
+        text.lineSpacing(Constants.mentionLineSpacing)
+          .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
+            MentionHitTargets(layouts: layouts) { target in
+              if let onMentionTapped { onMentionTapped(target.id) }
+              else if let url = target.link { openURL(url) }
+            }
+          }
+      } else {
+        text
+      }
     case let .image(url, alt, width, height):
       MarkdownImageView(url: url, alt: alt, width: width, height: height)
     }
@@ -216,14 +230,16 @@ private extension MarkdownInlineView {
       case let .text(value):
         return Text("\(result)\(Text(value))")
       case let .mention(name, entityID):
-        if name.link != nil { return Text("\(result)\(Text(name))") }
         let pill = MentionAttachment(
           name,
           highlighted: highlightsMention(entityID),
           font: font ?? .body,
           context: fontContext
         )
-        return Text("\(result)\(pill.text)")
+        let target = MentionTarget(id: entityID, label: String(name.characters), link: name.link)
+        let interactive = onMentionTapped != nil || name.link != nil
+        let text = interactive ? pill.text.customAttribute(target) : pill.text
+        return Text("\(result)\(text)")
       case .image:
         return result
       }
@@ -400,6 +416,7 @@ private extension MarkdownTableView {
 private extension EnvironmentValues {
   @Entry var markdownImageViewingEnabled = false
   @Entry var markdownHighlightsMention: @MainActor (String) -> Bool = { _ in false }
+  @Entry var markdownMentionTapped: ((String) -> Void)? = nil
 }
 
 private enum Constants {
