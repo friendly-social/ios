@@ -89,9 +89,9 @@ final class CommunityPostDetailViewModel {
     _ = await (replies, draft)
   }
 
-  func openAuthor(_ owner: CommunityPost.Owner) {
-    guard let accessHash = try? UserAccessHash(owner.accessHash) else { return }
-    destination = .author(id: UserId(owner.id), accessHash: accessHash)
+  func openProfile(_ user: CommunityPost.Owner) {
+    guard let accessHash = try? UserAccessHash(user.accessHash) else { return }
+    destination = .author(id: UserId(user.id), accessHash: accessHash)
   }
 
   func avatarURL(_ avatar: CommunityPost.Owner.Avatar) -> URL {

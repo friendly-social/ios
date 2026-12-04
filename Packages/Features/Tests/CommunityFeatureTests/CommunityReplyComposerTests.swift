@@ -142,7 +142,7 @@ import Testing
   }
 
   @Test(arguments: [false, true])
-  func sendingReplyContinuesAfterLeavingPost(openAuthor: Bool) async throws {
+  func sendingReplyContinuesAfterLeavingPost(openProfile: Bool) async throws {
     let submission = SuspendedReply()
     let model = makeDetailModel(post: post(1), service: publishingService(submission))
     let composer = try #require(model.replyComposer)
@@ -155,8 +155,8 @@ import Testing
       completion.finish()
     }
     await submission.waitUntilStarted()
-    if openAuthor {
-      model.openAuthor(.init(id: 42, accessHash: String(repeating: "a", count: 256), nickname: "Anna"))
+    if openProfile {
+      model.openProfile(.init(id: 42, accessHash: String(repeating: "a", count: 256), nickname: "Anna"))
     }
     model.stop()
     #expect(composer.isPublishing)
@@ -165,7 +165,7 @@ import Testing
     _ = await iterator.next()
     expectNoDifference(composer.published, PostDescriptor(id: 99, accessHash: "reply"))
     #expect(!composer.requiresRetryConfirmation && composer.publicationError == nil)
-    if openAuthor { #expect(model.navigationDestination != nil) }
+    if openProfile { #expect(model.navigationDestination != nil) }
     model.stop()
   }
 

@@ -15,9 +15,14 @@ struct CommunityFeedPost: Identifiable, Sendable {
       document.map(MarkdownExcerpt.init)
     }
 
+    func mentionedUser(entityID: String) -> CommunityPost.Owner? {
+      guard case let .mention(user)? = rich?.entities[entityID] else { return nil }
+      return user
+    }
+
     func highlightsMention(_ entityID: String, viewerID: Int64?) -> Bool {
-      guard let viewerID, case let .mention(owner)? = rich?.entities[entityID] else { return false }
-      return owner.id == viewerID
+      guard let viewerID else { return false }
+      return mentionedUser(entityID: entityID)?.id == viewerID
     }
 
     init(source: String?, document: MarkdownDocument?, rich: CommunityRichText? = nil) {

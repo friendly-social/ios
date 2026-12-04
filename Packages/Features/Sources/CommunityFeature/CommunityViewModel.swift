@@ -71,9 +71,9 @@ public final class CommunityViewModel {
     return true
   }
 
-  func openAuthor(_ owner: CommunityPost.Owner) {
-    guard let accessHash = try? UserAccessHash(owner.accessHash) else { return }
-    destination = .author(id: UserId(owner.id), accessHash: accessHash)
+  func openProfile(_ user: CommunityPost.Owner) {
+    guard let accessHash = try? UserAccessHash(user.accessHash) else { return }
+    destination = .author(id: UserId(user.id), accessHash: accessHash)
   }
 
   func openActivity() {

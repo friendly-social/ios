@@ -122,7 +122,7 @@ private extension CommunityView {
           content: item.content,
           viewerID: model.accountID,
           avatarURL: avatarURL,
-          openAuthor: model.openAuthor,
+          openProfile: model.openProfile,
           canManage: model.showsPostActions(for: post), canTranslate: model.canTranslate(post),
           isDeleting: model.deletingID == post.id,
           actionsDisabled: model.deletingID != nil,

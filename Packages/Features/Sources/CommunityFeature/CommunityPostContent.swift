@@ -1,5 +1,6 @@
 import CommunityMarkdownFeature
 import CommunityMarkdownService
+import CommunityService
 import Foundation
 import SwiftUI
 
@@ -7,6 +8,7 @@ struct CommunityPostContent: View {
   let content: CommunityFeedPost.Content
   let expandsInPlace: Bool
   let viewerID: Int64?
+  let openMention: ((CommunityPost.Owner) -> Void)?
   let openDetails: () -> Void
   @State private var isExpanded = false
 
@@ -44,7 +46,12 @@ private extension CommunityPostContent {
     MarkdownPreview(
       document: document,
       allowsImageViewing: true,
-      highlightsMention: { content.highlightsMention($0, viewerID: viewerID) }
+      highlightsMention: { content.highlightsMention($0, viewerID: viewerID) },
+      onMentionTapped: openMention.map { open in
+        { id in
+          if let user = content.mentionedUser(entityID: id) { open(user) }
+        }
+      }
     )
   }
 

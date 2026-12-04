@@ -100,7 +100,7 @@ private extension CommunityPostTranslationLayoutTests {
       descriptor: .init(id: 1, accessHash: "fixture"), text: "Hello world",
       owner: .init(id: 8, accessHash: "fixture", nickname: "Author"), date: .now))
     return CommunityPostHeader(
-      post: post, openAuthor: nil, canManage: false, isDeleting: false,
+      post: post, openProfile: nil, canManage: false, isDeleting: false,
       actionsDisabled: false, edit: {}, delete: {}, translation: model)
   }
 

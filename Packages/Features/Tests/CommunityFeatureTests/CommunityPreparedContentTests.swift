@@ -43,6 +43,9 @@ struct CommunityPreparedContentTests {
     #expect(content.highlightsMention("1", viewerID: 3))
     #expect(!content.highlightsMention("0", viewerID: 3))
     #expect(!content.highlightsMention("1", viewerID: nil))
+    #expect(content.mentionedUser(entityID: "0") == other)
+    #expect(content.mentionedUser(entityID: "1") == myself)
+    #expect(content.mentionedUser(entityID: "2") == nil)
   }
 
   @Test func detailReusesTheDocumentPassedFromTheFeed() async {

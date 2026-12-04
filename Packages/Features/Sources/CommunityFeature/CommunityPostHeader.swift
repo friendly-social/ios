@@ -5,7 +5,7 @@ import SwiftUI
 
 struct CommunityPostHeader: View {
   let post: CommunityPost
-  let openAuthor: ((CommunityPost.Owner) -> Void)?
+  let openProfile: ((CommunityPost.Owner) -> Void)?
   let canManage: Bool
   let isDeleting: Bool
   let actionsDisabled: Bool
@@ -16,13 +16,13 @@ struct CommunityPostHeader: View {
   @ScaledMetric(relativeTo: .subheadline) private var translationWidth = Constants.translationWidth
 
   init(
-    post: CommunityPost, openAuthor: ((CommunityPost.Owner) -> Void)?,
+    post: CommunityPost, openProfile: ((CommunityPost.Owner) -> Void)?,
     canManage: Bool, isDeleting: Bool, actionsDisabled: Bool,
     edit: @escaping () -> Void, delete: @escaping () -> Void,
     translation: CommunityPostTranslationViewModel? = nil
   ) {
     self.post = post
-    self.openAuthor = openAuthor
+    self.openProfile = openProfile
     self.canManage = canManage
     self.isDeleting = isDeleting
     self.actionsDisabled = actionsDisabled
@@ -73,9 +73,9 @@ private extension CommunityPostHeader {
   }
 
   @ViewBuilder private func author() -> some View {
-    if let owner = post.owner, let openAuthor {
+    if let owner = post.owner, let openProfile {
       Button {
-        openAuthor(owner)
+        openProfile(owner)
       } label: {
         authorLabel()
       }
