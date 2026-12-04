@@ -28,6 +28,21 @@ struct ActivityApiTests {
     #expect(page.events.first?.isRead == false)
   }
 
+  @Test func decodesMentionWithItsAuthorAndPreview() async throws {
+    let body = payload.replacingOccurrences(of: "new_reply", with: "mention")
+    let api = makeAPI { _ in .init(data: Data(body.utf8), statusCode: 200) }
+    let page = try await api.list(nil, credentials)
+    let event = try #require(page.events.first)
+    guard case let .mention(post) = event.content else {
+      Issue.record("Expected mention")
+      return
+    }
+    #expect(event.owner?.nickname == "Аня")
+    #expect(event.post == post)
+    #expect(event.isRead == false)
+    #expect(ActivityPreview.text(post.rich) == "Привет @Kai")
+  }
+
   @Test(arguments: [false, true])
   func decodesNewUnreadIndicator(hasNew: Bool) async throws {
     let api = makeAPI { request in
@@ -115,7 +130,7 @@ struct ActivityApiTests {
     expectNoDifference(page.nextID, "next")
   }
 
-  @Test(arguments: ["new_reply", "indirect_replies", "new_request"])
+  @Test(arguments: ["new_reply", "mention", "indirect_replies", "new_request"])
   func knownEventMissingRequiredContentFails(type: String) async {
     let body = unknownPayload.replacingOccurrences(of: "future", with: type)
     let api = makeAPI { _ in .init(data: Data(body.utf8), statusCode: 200) }

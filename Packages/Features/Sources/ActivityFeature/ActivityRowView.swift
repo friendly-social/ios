@@ -64,6 +64,7 @@ private extension ActivityRowView {
   private var title: LocalizedStringResource {
     switch event.content {
     case .reply: .activityReplyFrom(event.owner?.nickname ?? "")
+    case .mention: .activityMentionFrom(event.owner?.nickname ?? "")
     case .indirectReplies: .activityIndirectReplies
     case let .friendRequest(from): .activityFriendRequestFrom(from.nickname)
     case let .friendRequestAccepted(from): .activityFriendRequestAccepted(from.nickname)
@@ -73,7 +74,7 @@ private extension ActivityRowView {
   private var openHint: LocalizedStringResource {
     switch event.content {
     case .reply: .activityOpenHint
-    case .indirectReplies: .activityOpenThreadHint
+    case .mention, .indirectReplies: .activityOpenThreadHint
     case .friendRequest, .friendRequestAccepted: .activityOpenProfileHint
     }
   }
@@ -81,6 +82,7 @@ private extension ActivityRowView {
   private var symbol: String {
     switch event.content {
     case .reply: Constants.replySymbol
+    case .mention: Constants.mentionSymbol
     case .indirectReplies: Constants.threadSymbol
     case .friendRequest: Constants.requestSymbol
     case .friendRequestAccepted: Constants.acceptedSymbol
@@ -90,7 +92,7 @@ private extension ActivityRowView {
   private var symbolColor: Color {
     switch event.content {
     case .reply: Constants.replyColor
-    case .indirectReplies: Constants.threadColor
+    case .mention, .indirectReplies: Constants.threadColor
     case .friendRequest: Constants.requestColor
     case .friendRequestAccepted: Constants.acceptedColor
     }
@@ -110,6 +112,7 @@ private enum Constants {
   static let borderOpacity = 0.25
   static let badgeBackground = Color(uiColor: .secondarySystemGroupedBackground)
   static let replySymbol = "arrowshape.turn.up.left.fill"
+  static let mentionSymbol = "at"
   static let threadSymbol = "dot.radiowaves.left.and.right"
   static let requestSymbol = "person.badge.plus"
   static let acceptedSymbol = "person.crop.circle.badge.checkmark"

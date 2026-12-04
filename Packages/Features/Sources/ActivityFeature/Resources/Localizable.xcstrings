@@ -223,6 +223,23 @@
         }
       }
     },
+    "activity.mentionFrom": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mention from %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Упоминание от %@"
+          }
+        }
+      }
+    },
     "activity.replyFrom": {
       "extractionState": "manual",
       "localizations": {

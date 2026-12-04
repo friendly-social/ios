@@ -19,6 +19,7 @@ public struct ActivityEvent: Sendable, Equatable, Identifiable {
   public var isRead: Bool
   public enum Content: Sendable, Equatable {
     case reply(CommunityPost)
+    case mention(CommunityPost)
     case indirectReplies(post: CommunityPost, commonDenominator: PostDescriptor)
     case friendRequest(from: CommunityPost.Owner)
     case friendRequestAccepted(from: CommunityPost.Owner)
@@ -39,14 +40,14 @@ public struct ActivityEvent: Sendable, Equatable, Identifiable {
 extension ActivityEvent {
   public var post: CommunityPost? {
     switch content {
-    case let .reply(post), let .indirectReplies(post, _): post
+    case let .reply(post), let .mention(post), let .indirectReplies(post, _): post
     case .friendRequest, .friendRequestAccepted: nil
     }
   }
 
   public var owner: CommunityPost.Owner? {
     switch content {
-    case let .reply(post), let .indirectReplies(post, _): post.owner
+    case let .reply(post), let .mention(post), let .indirectReplies(post, _): post.owner
     case let .friendRequest(from), let .friendRequestAccepted(from): from
     }
   }

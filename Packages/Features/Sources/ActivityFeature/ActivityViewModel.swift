@@ -83,7 +83,7 @@ public final class ActivityViewModel {
   public func openButtonTapped(_ event: ActivityEvent) {
     guard let session, profile.isCurrentSession(session), destination?.discussion == nil else { return }
     switch event.content {
-    case .reply, .indirectReplies:
+    case .reply, .mention, .indirectReplies:
       destination = .discussion(.init(event: event, session: session))
     case let .friendRequest(from), let .friendRequestAccepted(from):
       guard let accessHash = try? UserAccessHash(from.accessHash) else { return }
