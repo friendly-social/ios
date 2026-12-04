@@ -16,7 +16,7 @@ struct ActivityServiceLive: Sendable {
     try validate(session)
     return .init(events: result.events.map {
       .init(id: $0.id, date: $0.date, isRead: $0.isRead, content: $0.content,
-            preview: ActivityPreview.text($0.post?.rich))
+            preview: ActivityPreview.parts($0.post?.rich, accountID: session.accountID))
     }, nextID: result.nextID)
   }
 

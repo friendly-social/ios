@@ -26,7 +26,7 @@ public struct ActivityEvent: Sendable, Equatable, Identifiable {
   }
 
   public let content: Content
-  public let preview: String
+  public let preview: [PreviewPart]
 
   public struct PreviewPart: Sendable, Equatable {
     public enum Style: Sendable {
@@ -44,7 +44,7 @@ public struct ActivityEvent: Sendable, Equatable, Identifiable {
     }
   }
 
-  public init(id: Int64, date: Date, isRead: Bool, content: Content, preview: String = "") {
+  public init(id: Int64, date: Date, isRead: Bool, content: Content, preview: [PreviewPart] = []) {
     self.id = id
     self.date = date
     self.isRead = isRead

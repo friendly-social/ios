@@ -1,6 +1,7 @@
 import CommunityMarkdownFeature
 import CommunityMarkdownService
 import Foundation
+import FriendlyUIKit
 import SwiftUI
 import Testing
 import UIKit
@@ -29,6 +30,23 @@ import UIKit
     )
     #expect(highlighted.size == neutral.size)
     #expect(highlighted.pngData() != neutral.pngData())
+  }
+
+  @Test(arguments: [CGFloat(136), CGFloat(220)])
+  func activityPreviewKeepsWholeMentionAtLineEnd(width: CGFloat) throws {
+    func snapshot(highlighted: Bool) throws -> Data? {
+      let font = Font.body.monospaced()
+      let pill = MentionAttachment(
+        "@Alice",
+        highlighted: highlighted,
+        font: font,
+        context: EnvironmentValues().fontResolutionContext
+      )
+      let view = Text("Post\n1234567890\(pill.text)").font(font).lineLimit(2).frame(width: width)
+      return try render(view, appearance: .light).pngData()
+    }
+    let showsPill = try snapshot(highlighted: true) != snapshot(highlighted: false)
+    #expect(showsPill == (width == 220))
   }
 
   @Test(

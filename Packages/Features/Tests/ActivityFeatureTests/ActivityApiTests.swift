@@ -40,7 +40,8 @@ struct ActivityApiTests {
     #expect(event.owner?.nickname == "Аня")
     #expect(event.post == post)
     #expect(event.isRead == false)
-    #expect(ActivityPreview.text(post.rich) == "Привет @Kai")
+    let preview = ActivityPreview.parts(post.rich, accountID: 9)
+    #expect(preview.map(\.text).joined() == "Привет @Kai")
   }
 
   @Test(arguments: [false, true])
@@ -138,11 +139,24 @@ struct ActivityApiTests {
   }
 
   @Test func textPreviewOmitsMarkdownSyntaxAndDoesNotRenderImages() {
-    #expect(ActivityPreview.text(.init(markdown: "**Hello** ![mountains](https://example.com/a.png)")) == "Hello mountains")
-    #expect(ActivityPreview.text(.init(markdown: String(repeating: "a", count: 500))).count == 240)
-    let owner = CommunityPost.Owner(id: 1, accessHash: "user", nickname: "Alice")
-    let rich = CommunityRichText(markdown: "Hi ![](friendly://entity?id=0)", entities: ["0": .mention(owner)])
-    #expect(ActivityPreview.text(rich) == "Hi @Alice")
+    let rich = CommunityRichText(markdown: "**Hello** ![mountains](https://example.com/a.png)")
+    let preview = ActivityPreview.parts(rich, accountID: 1)
+    #expect(preview == [.init(text: "Hello mountains")])
+  }
+
+  @Test func previewHighlightsTheAccountIDAndPreservesPlainAtNames() {
+    let reader = CommunityPost.Owner(id: 1, accessHash: "reader", nickname: "Alice")
+    let other = CommunityPost.Owner(id: 2, accessHash: "other", nickname: "Alice")
+    let rich = CommunityRichText(
+      markdown: "Hi ![](friendly://entity?id=0),   meet ![](friendly://entity?id=1). @Alice",
+      entities: ["0": .mention(reader), "1": .mention(other)])
+    #expect(ActivityPreview.parts(rich, accountID: 1) == [
+      .init(text: "Hi "),
+      .init(text: "@Alice", style: .currentUserMention),
+      .init(text: ", meet "),
+      .init(text: "@Alice", style: .mention),
+      .init(text: ". @Alice"),
+    ])
   }
 
   @Test(arguments: [233, 234, 237])

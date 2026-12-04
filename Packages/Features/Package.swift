@@ -1063,6 +1063,7 @@ let package = Package(
       dependencies: [
         "CommunityMarkdownFeature",
         "CommunityMarkdownService",
+        "FriendlyUIKit",
         "PhotoViewerFeature",
       ]
     ),

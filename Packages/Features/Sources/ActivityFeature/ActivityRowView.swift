@@ -4,6 +4,8 @@ import FriendlyUIKit
 import SwiftUI
 
 struct ActivityRowView: View {
+  @Environment(\.fontResolutionContext) private var fontContext
+  @State private var previewWidth = CGFloat.infinity
   let event: ActivityEvent
   let avatarURL: URL?
   @ScaledMetric(relativeTo: .subheadline) private var avatarSize = Constants.avatarSize
@@ -20,8 +22,13 @@ private extension ActivityRowView {
       VStack(alignment: .leading, spacing: Constants.textSpacing) {
         Text(title).font(.subheadline.weight(.semibold))
         if !event.preview.isEmpty {
-          Text(event.preview).font(.subheadline).foregroundStyle(.secondary)
+          previewText()
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
             .lineLimit(Constants.previewLines)
+            .lineSpacing(Constants.lineSpacing)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { previewWidth = $0 }
         }
         timestampView()
       }
@@ -30,6 +37,25 @@ private extension ActivityRowView {
     .padding(.vertical, Constants.verticalPadding)
     .accessibilityElement(children: .combine)
     .accessibilityHint(openHint)
+  }
+
+  private func previewText() -> Text {
+    var result = Text(verbatim: "")
+    for part in event.preview {
+      if part.style == .plain {
+        result = Text("\(result)\(Text(verbatim: part.text))")
+      } else {
+        let pill = MentionAttachment(
+          AttributedString(part.text),
+          highlighted: part.style == .currentUserMention,
+          font: .subheadline,
+          context: fontContext
+        )
+        guard pill.width <= previewWidth else { return Text("\(result)…") }
+        result = Text("\(result)\(pill.text)")
+      }
+    }
+    return result
   }
 
   private func avatarView() -> some View {
@@ -100,6 +126,7 @@ private extension ActivityRowView {
 }
 
 private enum Constants {
+  static let lineSpacing: CGFloat = 5
   static let spacing: CGFloat = 12
   static let textSpacing: CGFloat = 6
   static let avatarSize: CGFloat = 44
