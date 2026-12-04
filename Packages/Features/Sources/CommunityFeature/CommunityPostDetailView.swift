@@ -232,7 +232,11 @@ private extension CommunityPostDetailView {
       if showsFullContent {
         selectedBodyView(displayed)
       } else {
-        CommunityPostContent(content: displayed, expandsInPlace: true) {
+        CommunityPostContent(
+          content: displayed,
+          expandsInPlace: true,
+          viewerID: model.accountID
+        ) {
           select(item.post)
         }
       }
@@ -319,7 +323,11 @@ private extension CommunityPostDetailView {
   private func selectedBodyView(_ content: CommunityFeedPost.Content) -> some View {
     if let source = content.source {
       if let document = content.document {
-        MarkdownPreview(document: document, allowsImageViewing: true)
+        MarkdownPreview(
+          document: document,
+          allowsImageViewing: true,
+          highlightsMention: { content.highlightsMention($0, viewerID: model.accountID) }
+        )
       } else {
         MarkdownPreview(source: source, allowsImageViewing: true)
       }

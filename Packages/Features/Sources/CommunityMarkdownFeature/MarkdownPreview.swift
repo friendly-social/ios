@@ -11,11 +11,13 @@ public struct MarkdownPreview: View {
   private let document: MarkdownDocument?
   private let source: String
   private let allowsImageViewing: Bool
+  private let highlightsMention: @MainActor (String) -> Bool
 
   public init(
     source: String,
     allowsImageViewing: Bool = false
   ) {
+    self.highlightsMention = { _ in false }
     self.source = source
     self.allowsImageViewing = allowsImageViewing
     self.document = try? MarkdownDocument(source: source)
@@ -23,8 +25,10 @@ public struct MarkdownPreview: View {
 
   public init(
     document: MarkdownDocument,
-    allowsImageViewing: Bool = false
+    allowsImageViewing: Bool = false,
+    highlightsMention: @escaping @MainActor (String) -> Bool = { _ in false }
   ) {
+    self.highlightsMention = highlightsMention
     self.source = ""
     self.allowsImageViewing = allowsImageViewing
     self.document = document
@@ -48,6 +52,7 @@ private extension MarkdownPreview {
     .frame(maxWidth: .infinity, alignment: .leading)
     .textSelection(.disabled)
     .environment(\.markdownImageViewingEnabled, allowsImageViewing)
+    .environment(\.markdownHighlightsMention, highlightsMention)
   }
 }
 
@@ -170,6 +175,7 @@ private struct MarkdownInlineView: View {
   @Environment(\.font) private var font
   @Environment(\.fontResolutionContext) private var fontContext
   @Environment(\.lineSpacing) private var lineSpacing
+  @Environment(\.markdownHighlightsMention) private var highlightsMention
   private let content: [MarkdownInlineContent]
 
   init(content: [MarkdownDocument.Inline]) { self.content = MarkdownInlineContent.make(content) }
@@ -209,11 +215,11 @@ private extension MarkdownInlineView {
       switch run {
       case let .text(value):
         return Text("\(result)\(Text(value))")
-      case let .mention(name, _):
+      case let .mention(name, entityID):
         if name.link != nil { return Text("\(result)\(Text(name))") }
         let pill = MentionAttachment(
           name,
-          highlighted: false,
+          highlighted: highlightsMention(entityID),
           font: font ?? .body,
           context: fontContext
         )
@@ -393,6 +399,7 @@ private extension MarkdownTableView {
 
 private extension EnvironmentValues {
   @Entry var markdownImageViewingEnabled = false
+  @Entry var markdownHighlightsMention: @MainActor (String) -> Bool = { _ in false }
 }
 
 private enum Constants {

@@ -28,7 +28,7 @@ public final class CommunityViewModel {
   private var loadCurrentUser: (() async throws -> CommunityPost.Owner?)?
   public private(set) var deletingID: Int64?
   public var mutationError: LocalizedStringResource?
-  private var accountID: Int64?
+  private(set) var accountID: Int64?
   @ObservationIgnored @Dependency(CommunityService.self) private var service
   @ObservationIgnored @Dependency(CommunityProfileService.self) private var profileService
   private var isCurrentSession: () -> Bool = { false }

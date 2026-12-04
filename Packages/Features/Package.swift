@@ -1062,6 +1062,7 @@ let package = Package(
       name: "CommunityMarkdownFeatureTests",
       dependencies: [
         "CommunityMarkdownFeature",
+        "CommunityMarkdownService",
         "PhotoViewerFeature",
       ]
     ),

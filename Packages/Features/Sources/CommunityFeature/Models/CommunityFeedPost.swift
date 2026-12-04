@@ -15,6 +15,11 @@ struct CommunityFeedPost: Identifiable, Sendable {
       document.map(MarkdownExcerpt.init)
     }
 
+    func highlightsMention(_ entityID: String, viewerID: Int64?) -> Bool {
+      guard let viewerID, case let .mention(owner)? = rich?.entities[entityID] else { return false }
+      return owner.id == viewerID
+    }
+
     init(source: String?, document: MarkdownDocument?, rich: CommunityRichText? = nil) {
       self.source = source
       self.rich = rich

@@ -1,10 +1,12 @@
 import CommunityMarkdownFeature
+import CommunityMarkdownService
 import Foundation
 import SwiftUI
 
 struct CommunityPostContent: View {
   let content: CommunityFeedPost.Content
   let expandsInPlace: Bool
+  let viewerID: Int64?
   let openDetails: () -> Void
   @State private var isExpanded = false
 
@@ -27,18 +29,23 @@ private extension CommunityPostContent {
   @ViewBuilder
   private func excerptView(for source: String) -> some View {
     if isExpanded, let document = content.document {
-      MarkdownPreview(document: document, allowsImageViewing: true)
+      markdownPreview(document)
     } else if let excerpt = content.excerpt {
       VStack(alignment: .leading, spacing: Constants.spacing) {
-        MarkdownPreview(
-          document: excerpt.document,
-          allowsImageViewing: true
-        )
+        markdownPreview(excerpt.document)
         if excerpt.isTruncated { readMoreButton() }
       }
     } else {
       Text(verbatim: source)
     }
+  }
+
+  private func markdownPreview(_ document: MarkdownDocument) -> some View {
+    MarkdownPreview(
+      document: document,
+      allowsImageViewing: true,
+      highlightsMention: { content.highlightsMention($0, viewerID: viewerID) }
+    )
   }
 
   @ViewBuilder

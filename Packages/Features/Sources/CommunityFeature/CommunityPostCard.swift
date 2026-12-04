@@ -5,6 +5,7 @@ import SwiftUI
 struct CommunityPostCard: View {
   let post: CommunityPost
   let content: CommunityFeedPost.Content
+  let viewerID: Int64?
   let avatarURL: (CommunityPost.Owner.Avatar) -> URL
   let openAuthor: ((CommunityPost.Owner) -> Void)?
   let canManage: Bool
@@ -69,7 +70,12 @@ private extension CommunityPostCard {
     CommunityPostTranslationView(original: content, allowsTranslation: canTranslate) { displayed, translation in
       VStack(alignment: .leading, spacing: Constants.headerSpacing) {
         postHeaderView()
-        CommunityPostContent(content: displayed, expandsInPlace: false, openDetails: openDetails)
+        CommunityPostContent(
+          content: displayed,
+          expandsInPlace: false,
+          viewerID: viewerID,
+          openDetails: openDetails
+        )
         postFooterView(translation)
       }
     }

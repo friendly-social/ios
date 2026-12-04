@@ -118,7 +118,11 @@ private extension CommunityView {
       let post = item.post
       VStack(spacing: Constants.zero) {
         CommunityPostCard(
-          post: post, content: item.content, avatarURL: avatarURL, openAuthor: model.openAuthor,
+          post: post,
+          content: item.content,
+          viewerID: model.accountID,
+          avatarURL: avatarURL,
+          openAuthor: model.openAuthor,
           canManage: model.showsPostActions(for: post), canTranslate: model.canTranslate(post),
           isDeleting: model.deletingID == post.id,
           actionsDisabled: model.deletingID != nil,

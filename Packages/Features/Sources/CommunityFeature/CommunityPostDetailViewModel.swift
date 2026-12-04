@@ -31,7 +31,7 @@ final class CommunityPostDetailViewModel {
   @ObservationIgnored @Dependency(CommunityService.self) private var service
   @ObservationIgnored @Dependency(CommunityProfileService.self) private var profileService
   @ObservationIgnored @Dependency(CommunityFeedPreparationService.self) private var preparation
-  private var accountID: Int64?
+  private(set) var accountID: Int64?
   private let onMutation: (CommunityPost) async -> Void
   private var currentUser: () async -> CommunityPost.Owner? = { nil }
   private var isCurrentSession: () -> Bool = { false }

@@ -1,4 +1,5 @@
 import CommunityMarkdownFeature
+import CommunityMarkdownService
 import Foundation
 import SwiftUI
 import Testing
@@ -15,6 +16,19 @@ import UIKit
     }
     #expect(actual.size == expected.size)
     #expect(actual.pngData() == expected.pngData())
+  }
+
+  @Test(arguments: MarkdownRenderAppearance.allCases)
+  func mentionHighlightPreservesLayout(appearance: MarkdownRenderAppearance) throws {
+    let source = "Hello ![](friendly://entity?id=0) and ![](friendly://entity?id=1)!"
+    let document = try MarkdownDocument(source: source, mentions: ["0": "Alice", "1": "Bob"])
+    let neutral = try render(MarkdownPreview(document: document), appearance: appearance)
+    let highlighted = try render(
+      MarkdownPreview(document: document, highlightsMention: { $0 == "1" }),
+      appearance: appearance
+    )
+    #expect(highlighted.size == neutral.size)
+    #expect(highlighted.pngData() != neutral.pngData())
   }
 
   @Test(
