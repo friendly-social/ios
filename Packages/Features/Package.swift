@@ -440,6 +440,7 @@ let package = Package(
         .product(name: "ImageService", package: "Infrastructure"),
         .product(name: "NukeUI", package: "Nuke"),
         "CommunityMarkdownService",
+        "FriendlyUIKit",
         "PhotoViewerFeature",
       ],
       resources: [

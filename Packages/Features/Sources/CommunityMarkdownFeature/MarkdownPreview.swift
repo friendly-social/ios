@@ -1,6 +1,7 @@
 import CommunityMarkdownService
 import CoreText
 import Foundation
+import FriendlyUIKit
 import ImageService
 import NukeUI
 import PhotoViewerFeature
@@ -168,6 +169,7 @@ private extension MarkdownBlockView {
 private struct MarkdownInlineView: View {
   @Environment(\.font) private var font
   @Environment(\.fontResolutionContext) private var fontContext
+  @Environment(\.lineSpacing) private var lineSpacing
   private let content: [MarkdownInlineContent]
 
   init(content: [MarkdownDocument.Inline]) { self.content = MarkdownInlineContent.make(content) }
@@ -192,12 +194,33 @@ private extension MarkdownInlineView {
   @ViewBuilder
   private func inlineView(_ inline: MarkdownInlineContent) -> some View {
     switch inline.kind {
-    case let .text(text):
-      Text(text).fixedSize(horizontal: false, vertical: true)
-    case let .mention(name, _):
-      Text(name).foregroundStyle(.tint)
+    case let .text(runs):
+      paragraphText(runs)
+        .lineSpacing(runs.contains { if case .mention = $0 { true } else { false } }
+          ? Constants.mentionLineSpacing : lineSpacing)
+        .fixedSize(horizontal: false, vertical: true)
     case let .image(url, alt, width, height):
       MarkdownImageView(url: url, alt: alt, width: width, height: height)
+    }
+  }
+
+  private func paragraphText(_ runs: [MarkdownDocument.Inline.Kind]) -> Text {
+    runs.reduce(Text(verbatim: "")) { result, run in
+      switch run {
+      case let .text(value):
+        return Text("\(result)\(Text(value))")
+      case let .mention(name, _):
+        if name.link != nil { return Text("\(result)\(Text(name))") }
+        let pill = MentionAttachment(
+          name,
+          highlighted: false,
+          font: font ?? .body,
+          context: fontContext
+        )
+        return Text("\(result)\(pill.text)")
+      case .image:
+        return result
+      }
     }
   }
 
@@ -373,6 +396,7 @@ private extension EnvironmentValues {
 }
 
 private enum Constants {
+  static let mentionLineSpacing: CGFloat = 5
   static let visible: Double = 1
   static let hidden: Double = 0
   static let zero: CGFloat = 0
