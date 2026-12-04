@@ -12,6 +12,12 @@ struct MarkdownMentionTests {
   func rendersMentionWithoutTranslatingItsName(source: String) throws {
     let document = try MarkdownDocument(source: source, mentions: ["0": "Alice"])
     #expect(document.plainText == "Hello @Alice!")
+    var fragments: [String] = []
+    document.visitPlainText { text, id in
+      fragments.append(text)
+      return id != "0"
+    }
+    #expect(fragments == ["Hello ", "@Alice"])
     #expect(document.textSegments.map { String($0.characters) } == ["Hello ", "!"])
     let translated = try document.replacingTextSegments(with: ["Привет ", "!"])
     #expect(translated.plainText == "Привет @Alice!")

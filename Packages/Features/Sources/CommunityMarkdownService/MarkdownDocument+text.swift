@@ -1,7 +1,19 @@
 import Foundation
 
 extension MarkdownDocument {
-  public var plainText: String { Self.plainText(blocks) }
+  public var plainText: String {
+    var result = ""
+    visitPlainText { text, _ in
+      result.append(text)
+      return true
+    }
+    return result
+  }
+
+  /// Visits text in reading order. Return false to stop before the next fragment.
+  public func visitPlainText(_ visit: (_ text: String, _ mentionID: String?) -> Bool) {
+    _ = Self.visitBlocks(blocks, visit)
+  }
 
   public var textSegments: [AttributedString] {
     var result: [AttributedString] = []
@@ -21,27 +33,42 @@ extension MarkdownDocument {
 }
 
 private extension MarkdownDocument {
-  private static func plainText(_ blocks: [Block]) -> String {
-    blocks.map { block in
+  private typealias TextVisitor = (String, String?) -> Bool
+
+  private static func visitBlocks(_ blocks: [Block], _ visit: TextVisitor) -> Bool {
+    visitSeparated(blocks, visit) { block in
       switch block.kind {
-      case let .paragraph(content), let .heading(_, content): plainText(content)
-      case let .quote(children): plainText(children)
-      case let .list(items): items.map { plainText($0.blocks) }.joined(separator: " ")
-      case let .code(_, text), let .unsupported(text): text
-      case let .table(table): table.rows.flatMap(\.cells).map(plainText).joined(separator: " ")
-      case .divider: ""
+      case let .paragraph(content), let .heading(_, content): visitInlines(content, visit)
+      case let .quote(children): visitBlocks(children, visit)
+      case let .list(items): visitSeparated(items, visit) { visitBlocks($0.blocks, visit) }
+      case let .code(_, text), let .unsupported(text): visit(text, nil)
+      case let .table(table):
+        visitSeparated(table.rows.lazy.flatMap(\.cells), visit) { visitInlines($0, visit) }
+      case .divider: true
       }
-    }.joined(separator: " ")
+    }
   }
 
-  private static func plainText(_ inlines: [Inline]) -> String {
-    inlines.map { inline in
+  private static func visitInlines(_ content: [Inline], _ visit: TextVisitor) -> Bool {
+    content.allSatisfy { inline in
       switch inline.kind {
-      case let .text(text): String(text.characters)
-      case let .mention(name, _): String(name.characters)
-      case let .image(_, alt, _, _): alt
+      case let .text(text): visit(String(text.characters), nil)
+      case let .mention(name, entityID): visit(String(name.characters), entityID)
+      case let .image(_, alt, _, _): visit(alt, nil)
       }
-    }.joined()
+    }
+  }
+
+  private static func visitSeparated<S: Sequence>(
+    _ elements: S,
+    _ visit: TextVisitor,
+    _ body: (S.Element) -> Bool
+  ) -> Bool {
+    for (index, element) in elements.enumerated() {
+      if index > 0, !visit(" ", nil) { return false }
+      if !body(element) { return false }
+    }
+    return true
   }
 
   private enum TextReplacementError: Error { case countMismatch }
