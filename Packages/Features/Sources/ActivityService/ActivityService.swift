@@ -28,6 +28,22 @@ public struct ActivityEvent: Sendable, Equatable, Identifiable {
   public let content: Content
   public let preview: String
 
+  public struct PreviewPart: Sendable, Equatable {
+    public enum Style: Sendable {
+      case plain
+      case mention
+      case currentUserMention
+    }
+
+    public let text: String
+    public let style: Style
+
+    public init(text: String, style: Style = .plain) {
+      self.text = text
+      self.style = style
+    }
+  }
+
   public init(id: Int64, date: Date, isRead: Bool, content: Content, preview: String = "") {
     self.id = id
     self.date = date

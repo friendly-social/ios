@@ -144,6 +144,18 @@ struct ActivityApiTests {
     let rich = CommunityRichText(markdown: "Hi ![](friendly://entity?id=0)", entities: ["0": .mention(owner)])
     #expect(ActivityPreview.text(rich) == "Hi @Alice")
   }
+
+  @Test(arguments: [233, 234, 237])
+  func keepsOnlyWholeMentionsAtTheCharacterLimit(prefixLength: Int) {
+    let prefix = String(repeating: "a", count: prefixLength)
+    var builder = ActivityPreviewBuilder()
+    builder.append(prefix + " ", style: .plain)
+    builder.append("@Alice", style: .currentUserMention)
+    let expected: [ActivityEvent.PreviewPart] = prefixLength == 233
+      ? [.init(text: prefix + " "), .init(text: "@Alice", style: .currentUserMention)]
+      : [.init(text: prefix + "…")]
+    #expect(builder.parts == expected)
+  }
 }
 
 private extension ActivityApiTests {
