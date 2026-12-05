@@ -127,6 +127,15 @@ import UIKit
     #expect(!CommunityEditorViewModel.isPublishable(String(repeating: "a", count: 10_241)))
   }
 
+  @Test func characterCounterAppearsAtTenThousandUTF16Units() {
+    let textBelowThreshold = String(repeating: "🙂", count: 4_999) + "a"
+    let model = CommunityEditorViewModel(source: textBelowThreshold)
+    #expect(!model.showsCharacterCount)
+    model.loadSource(textBelowThreshold + "a")
+    #expect(model.showsCharacterCount)
+    #expect(model.canPublish)
+  }
+
   @Test func formattingSupportsUndoRedo() {
     let editor = makeEditor("Hello")
     editor.model.setSelection(NSRange(location: 0, length: 5))

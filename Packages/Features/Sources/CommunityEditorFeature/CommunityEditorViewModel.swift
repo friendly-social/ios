@@ -47,6 +47,7 @@ public final class CommunityEditorViewModel {
     loadedSourceOnly ?? PhotoMarkdownCodec.requiresSourceEditing(markdown)
   }
   public var utf16Count: Int { markdown.utf16.count }
+  var showsCharacterCount: Bool { utf16Count >= Constants.counterThreshold }
   var characterLimit: Int { Constants.characterLimit }
   public var canPublish: Bool {
     guard !isImporting, !hasUnfinishedPhotos else { return false }
@@ -609,5 +610,6 @@ private extension CommunityEditorViewModel {
 
 private enum Constants {
   static let characterLimit = 10_240
+  static let counterThreshold = 10_000
   static let lineFeed: unichar = 10
 }

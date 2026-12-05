@@ -60,7 +60,7 @@ private extension CommunityEditorView {
 
   @ViewBuilder
   private func characterCountView() -> some View {
-    if viewModel.utf16Count >= Constants.counterThreshold {
+    if viewModel.showsCharacterCount {
       Text(.editorCharacterCount(viewModel.utf16Count, viewModel.characterLimit))
         .font(.caption.monospacedDigit())
         .foregroundStyle(
@@ -282,7 +282,6 @@ private enum Constants {
   static let primary = Color.primary
   static let secondary = Color.secondary
   static let error = Color.red
-  static let counterThreshold = 4000
   static let link = "link"
   static let undo = "arrow.uturn.backward"
   static let redo = "arrow.uturn.forward"
