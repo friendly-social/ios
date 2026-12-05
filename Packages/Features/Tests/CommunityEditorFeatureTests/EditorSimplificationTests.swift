@@ -1,6 +1,7 @@
 @testable import CommunityEditorFeature
 import CustomDump
 import Foundation
+@testable import LinkEditorFeature
 import Testing
 import UIKit
 
@@ -52,9 +53,9 @@ import UIKit
     let editor = makeEditor("[first](https://example.com/first)[second](https://example.com/second)")
     editor.model.setSelection(NSRange(location: 5, length: 0))
     editor.model.editLink()
-    let draft = try #require(editor.model.linkEdit)
-    expectNoDifference(draft.title, "first")
-    expectNoDifference(draft.originalURL, URL(string: "https://example.com/first"))
+    let dialog = try #require(editor.model.linkEditor)
+    expectNoDifference(dialog.contextMessage, "first")
+    expectNoDifference(dialog.originalURL, URL(string: "https://example.com/first"))
   }
 
   @Test func nativeTypingAndFormattingUseTheSameHistory() throws {

@@ -3,6 +3,29 @@ import Foundation
 import Testing
 
 struct WebLinksTests {
+  @Test func normalizesABareDomainAndTrimsOuterWhitespace() {
+    let bareAddress = " example.org/about "
+    let explicitAddress = "http://example.org/about"
+    let expectedAddress = "https://example.org/about"
+    #expect(WebLinks.normalizedURL(from: bareAddress)?.absoluteString == expectedAddress)
+    #expect(WebLinks.normalizedURL(from: explicitAddress)?.absoluteString == explicitAddress)
+  }
+
+  @Test(arguments: [
+    "",
+    "hello",
+    "https://",
+    "name@example.org",
+    "Visit https://example.org",
+    "https://one.example.org https://two.example.org",
+    "javascript:alert(1)",
+    "file:///tmp/example",
+    "https://user:password@example.org"
+  ])
+  func rejectsIncompletePartialOrUnsafeAddresses(_ input: String) {
+    #expect(WebLinks.normalizedURL(from: input) == nil)
+  }
+
   @Test func acceptsURLAndStringAttributesAndRejectsOtherValues() throws {
     let url = try #require(URL(string: "https://example.org"))
     #expect(WebLinks.allowedURL(from: url) == url)

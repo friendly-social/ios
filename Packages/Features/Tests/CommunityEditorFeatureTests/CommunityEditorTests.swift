@@ -1,6 +1,7 @@
 @testable import CommunityEditorFeature
 import CustomDump
 import Foundation
+@testable import LinkEditorFeature
 import Testing
 import UIKit
 
@@ -32,14 +33,14 @@ import UIKit
     let editor = makeEditor("Before [**hello** world](https://example.com) after")
     editor.model.setSelection(NSRange(location: 7, length: 0))
     editor.model.editLink()
-    let draft = try #require(editor.model.linkEdit)
-    expectNoDifference(draft.title, "hello world")
+    let dialog = try #require(editor.model.linkEditor)
+    expectNoDifference(dialog.contextMessage, "hello world")
     editor.model.setSelection(NSRange(location: editor.model.text.length, length: 0))
-    editor.model.linkAddress = "https://getfriend.ly"
-    editor.model.saveLink(draft)
+    dialog.updateAddress("https://getfriend.ly")
+    dialog.apply()
     for index in 7..<18 {
-      expectNoDifference(EditorLink.url(from: editor.model.text.attribute(.link, at: index, effectiveRange: nil)),
-        URL(string: "https://getfriend.ly"))
+      let value = editor.model.text.attribute(.link, at: index, effectiveRange: nil)
+      expectNoDifference(EditorLink.url(from: value), URL(string: "https://getfriend.ly"))
     }
     expectNoDifference(editor.model.text.string, "Before hello world after")
   }
@@ -48,7 +49,8 @@ import UIKit
     let editor = makeEditor("[**hello**](https://example.com)")
     editor.model.setSelection(NSRange(location: 5, length: 0))
     editor.model.editLink()
-    editor.model.removeLink(try #require(editor.model.linkEdit))
+    let dialog = try #require(editor.model.linkEditor)
+    dialog.remove()
     expectNoDifference(editor.model.markdown, "**hello**")
     editor.model.undo()
     expectNoDifference(editor.model.markdown, "[**hello**](https://example.com)")
@@ -60,7 +62,8 @@ import UIKit
     let editor = makeEditor("[first](https://example.com) [second](https://example.com)")
     editor.model.setSelection(NSRange(location: 7, length: 0))
     editor.model.editLink()
-    editor.model.removeLink(try #require(editor.model.linkEdit))
+    let dialog = try #require(editor.model.linkEditor)
+    dialog.remove()
     expectNoDifference(editor.model.markdown, "[first](https://example.com) second")
   }
 
@@ -68,8 +71,9 @@ import UIKit
     let editor = makeEditor("hello")
     editor.model.setSelection(NSRange(location: 0, length: 5))
     editor.model.editLink()
-    editor.model.linkAddress = "https://example.com"
-    editor.model.saveLink(try #require(editor.model.linkEdit))
+    let dialog = try #require(editor.model.linkEditor)
+    dialog.updateAddress("https://example.com")
+    dialog.apply()
     #expect(editor.view.typingAttributes[.link] == nil)
     #expect(editor.model.selection == NSRange(location: 5, length: 0))
   }
@@ -136,8 +140,9 @@ import UIKit
   @Test func linkWithoutSelectionInsertsEditableLabel() throws {
     let editor = makeEditor("")
     editor.model.editLink()
-    editor.model.linkAddress = "https://example.com"
-    editor.model.saveLink(try #require(editor.model.linkEdit))
+    let dialog = try #require(editor.model.linkEditor)
+    dialog.updateAddress("https://example.com")
+    dialog.apply()
     expectNoDifference(editor.model.text.string, "https://example.com")
     #expect(editor.view.typingAttributes[.link] == nil)
   }

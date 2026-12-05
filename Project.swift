@@ -174,6 +174,7 @@ let project = Project(
         .package(product: "FriendlyUIKit"),
         .package(product: "ImageService"),
         .package(product: "ImageServiceLive"),
+        .package(product: "LinkEditorFeature"),
         .package(product: "Models"),
         .package(product: "Networking"),
         .package(product: "NotificationAvatarService"),

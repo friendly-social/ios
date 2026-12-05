@@ -1,5 +1,6 @@
 import CommunityMarkdownFeature
 import Foundation
+import LinkEditorFeature
 import PhotosUI
 import SwiftUI
 
@@ -7,7 +8,6 @@ public struct CommunityEditorView: View {
   @Bindable private var viewModel: CommunityEditorViewModel
   private let autofocus: Bool
   @State private var mode: Mode
-  @Environment(\.openURL) private var openURL
   @State private var pickedPhotos: [PhotosPickerItem] = []
   private enum Mode {
     case editor, source
@@ -36,11 +36,7 @@ private extension CommunityEditorView {
       .alert(.editorPhotoImportError, isPresented: photoErrorPresented) {
         Button(.commonOk, role: .cancel, action: viewModel.dismissPhotoError)
       }
-      .alert(.editorLink, isPresented: linkEditorPresented, presenting: viewModel.linkEdit) { draft in
-        linkEditorActions(draft)
-      } message: { draft in
-        if draft.title.isEmpty { Text(.editorLinkHint) } else { Text(verbatim: draft.title) }
-      }
+      .linkEditor(viewModel.linkEditor, onDismiss: viewModel.cancelLinkEditing)
   }
 
   private func editorLifecycleView() -> some View {
@@ -74,25 +70,6 @@ private extension CommunityEditorView {
 
   private var photoErrorPresented: Binding<Bool> {
     Binding(get: { viewModel.photoError != nil }, set: { if !$0 { viewModel.dismissPhotoError() } })
-  }
-
-  private var linkEditorPresented: Binding<Bool> {
-    Binding(get: { viewModel.linkEdit != nil }, set: { if !$0 { viewModel.cancelLinkEditing() } })
-  }
-
-  @ViewBuilder
-  private func linkEditorActions(_ draft: CommunityEditorViewModel.LinkEdit) -> some View {
-    TextField(.editorLinkPlaceholder, text: $viewModel.linkAddress)
-      .keyboardType(.URL)
-      .textInputAutocapitalization(.never)
-      .autocorrectionDisabled()
-    Button(.editorApply) { viewModel.saveLink(draft) }
-      .disabled(!viewModel.canSaveLink)
-    if let url = draft.originalURL {
-      Button(.editorOpenLink) { openURL(url) }
-      Button(.editorRemoveLink, role: .destructive) { viewModel.removeLink(draft) }
-    }
-    Button(.commonCancel, role: .cancel, action: viewModel.cancelLinkEditing)
   }
 
   private func formattingBar() -> some View {

@@ -16,6 +16,19 @@ public enum WebLinks {
           let host = url.host(), !host.isEmpty else { return nil }
     return url
   }
+
+  public static func normalizedURL(from input: String) -> URL? {
+    let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    let range = NSRange(value.startIndex..., in: value)
+    let detected = matches(in: value)
+    guard !value.isEmpty, !value.contains(where: \.isWhitespace),
+          detected.count == 1, detected[0].range == range else { return nil }
+    let address = value.contains("://") ? value : "https://\(value)"
+    guard let url = allowedURL(from: address),
+          url.user == nil, url.password == nil,
+          url.host()?.contains(".") == true else { return nil }
+    return url
+  }
 }
 
 private enum Constants {
