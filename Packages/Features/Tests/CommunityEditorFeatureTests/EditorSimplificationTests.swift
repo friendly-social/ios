@@ -6,6 +6,20 @@ import Testing
 import UIKit
 
 @Suite(.serialized) @MainActor struct EditorSimplificationTests {
+  @Test func dismantlingAnOldTextViewKeepsTheActiveEditorsUndo() {
+    let editor = makeEditor("hello")
+    let replacement = PhotoTextArea(usingTextLayoutManager: true)
+    editor.model.attach(replacement)
+    defer { editor.model.detach() }
+    editor.model.setSelection(NSRange(location: 0, length: 5))
+    editor.model.toggle(.bold)
+    #expect(editor.model.canUndo)
+    PhotoTextView.dismantleUIView(editor.view, coordinator: .init(editor.model))
+    #expect(editor.model.canUndo)
+    editor.model.undo()
+    #expect(editor.model.markdown == "hello")
+  }
+
   @Test func detachedEditorReleasesModelAndClearsRetainedNativeHistory() throws {
     weak var released: CommunityEditorViewModel?
     let history: UndoManager

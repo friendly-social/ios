@@ -33,7 +33,7 @@ struct PhotoTextView: UIViewRepresentable {
   static func dismantleUIView(_ uiView: PhotoTextArea, coordinator: Coordinator) {
     uiView.delegate = nil
     uiView.pasteDelegate = nil
-    coordinator.model.detach()
+    coordinator.model.detach(from: uiView)
   }
 
   final class Coordinator: NSObject, UITextViewDelegate {

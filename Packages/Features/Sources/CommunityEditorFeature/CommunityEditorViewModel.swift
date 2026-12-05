@@ -114,6 +114,11 @@ public final class CommunityEditorViewModel {
     restorePhotos()
   }
 
+  func detach(from view: PhotoTextArea) {
+    guard textView === view else { return }
+    detach()
+  }
+
   func detach() {
     cancelLinkEditing()
     history.removeAllActions()
