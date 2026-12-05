@@ -22,7 +22,7 @@ private extension CommunityPostHeaderLayoutTests {
       descriptor: .init(id: 1, accessHash: "fixture"), text: "Body reference", owner: owner,
       date: Date(timeIntervalSince1970: 0), edited: false))
     let view = CommunityPostHeader(
-      post: post, openAuthor: nil, canManage: canManage, isDeleting: isDeleting,
+      post: post, openProfile: nil, canManage: canManage, isDeleting: isDeleting,
       actionsDisabled: false, edit: {}, delete: {})
       .environment(\.dynamicTypeSize, size)
     return UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: 300, height: 1000)).height

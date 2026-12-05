@@ -19,15 +19,32 @@ public struct ActivityEvent: Sendable, Equatable, Identifiable {
   public var isRead: Bool
   public enum Content: Sendable, Equatable {
     case reply(CommunityPost)
+    case mention(CommunityPost)
     case indirectReplies(post: CommunityPost, commonDenominator: PostDescriptor)
     case friendRequest(from: CommunityPost.Owner)
     case friendRequestAccepted(from: CommunityPost.Owner)
   }
 
   public let content: Content
-  public let preview: String
+  public let preview: [PreviewPart]
 
-  public init(id: Int64, date: Date, isRead: Bool, content: Content, preview: String = "") {
+  public struct PreviewPart: Sendable, Equatable {
+    public enum Style: Sendable {
+      case plain
+      case mention
+      case currentUserMention
+    }
+
+    public let text: String
+    public let style: Style
+
+    public init(text: String, style: Style = .plain) {
+      self.text = text
+      self.style = style
+    }
+  }
+
+  public init(id: Int64, date: Date, isRead: Bool, content: Content, preview: [PreviewPart] = []) {
     self.id = id
     self.date = date
     self.isRead = isRead
@@ -39,14 +56,14 @@ public struct ActivityEvent: Sendable, Equatable, Identifiable {
 extension ActivityEvent {
   public var post: CommunityPost? {
     switch content {
-    case let .reply(post), let .indirectReplies(post, _): post
+    case let .reply(post), let .mention(post), let .indirectReplies(post, _): post
     case .friendRequest, .friendRequestAccepted: nil
     }
   }
 
   public var owner: CommunityPost.Owner? {
     switch content {
-    case let .reply(post), let .indirectReplies(post, _): post.owner
+    case let .reply(post), let .mention(post), let .indirectReplies(post, _): post.owner
     case let .friendRequest(from), let .friendRequestAccepted(from): from
     }
   }

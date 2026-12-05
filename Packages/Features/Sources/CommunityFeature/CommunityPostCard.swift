@@ -5,8 +5,9 @@ import SwiftUI
 struct CommunityPostCard: View {
   let post: CommunityPost
   let content: CommunityFeedPost.Content
+  let viewerID: Int64?
   let avatarURL: (CommunityPost.Owner.Avatar) -> URL
-  let openAuthor: ((CommunityPost.Owner) -> Void)?
+  let openProfile: ((CommunityPost.Owner) -> Void)?
   let canManage: Bool
   let canTranslate: Bool
   let isDeleting: Bool
@@ -27,7 +28,7 @@ private extension CommunityPostCard {
     HStack(alignment: .top, spacing: Constants.columnSpacing) {
       avatarButton()
         .buttonStyle(.plain)
-        .disabled(post.owner == nil || openAuthor == nil)
+        .disabled(post.owner == nil || openProfile == nil)
         .accessibilityLabel(
           authorAccessibilityLabel())
       postColumnView()
@@ -50,7 +51,7 @@ private extension CommunityPostCard {
   @ViewBuilder
   private func avatarButton() -> some View {
     Button {
-      if let owner = post.owner { openAuthor?(owner) }
+      if let owner = post.owner { openProfile?(owner) }
     } label: {
       CommunityAvatar(owner: post.owner, avatarURL: avatarURL)
         .frame(width: Constants.avatarSize, height: Constants.avatarSize)
@@ -59,7 +60,7 @@ private extension CommunityPostCard {
 
   private func postHeaderView() -> some View {
     CommunityPostHeader(
-      post: post, openAuthor: openAuthor,
+      post: post, openProfile: openProfile,
       canManage: canManage, isDeleting: isDeleting, actionsDisabled: actionsDisabled,
       edit: edit, delete: delete)
   }
@@ -69,7 +70,13 @@ private extension CommunityPostCard {
     CommunityPostTranslationView(original: content, allowsTranslation: canTranslate) { displayed, translation in
       VStack(alignment: .leading, spacing: Constants.headerSpacing) {
         postHeaderView()
-        CommunityPostContent(content: displayed, expandsInPlace: false, openDetails: openDetails)
+        CommunityPostContent(
+          content: displayed,
+          expandsInPlace: false,
+          viewerID: viewerID,
+          openMention: openProfile,
+          openDetails: openDetails
+        )
         postFooterView(translation)
       }
     }

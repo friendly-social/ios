@@ -31,7 +31,7 @@ final class CommunityPostDetailViewModel {
   @ObservationIgnored @Dependency(CommunityService.self) private var service
   @ObservationIgnored @Dependency(CommunityProfileService.self) private var profileService
   @ObservationIgnored @Dependency(CommunityFeedPreparationService.self) private var preparation
-  private var accountID: Int64?
+  private(set) var accountID: Int64?
   private let onMutation: (CommunityPost) async -> Void
   private var currentUser: () async -> CommunityPost.Owner? = { nil }
   private var isCurrentSession: () -> Bool = { false }
@@ -89,9 +89,9 @@ final class CommunityPostDetailViewModel {
     _ = await (replies, draft)
   }
 
-  func openAuthor(_ owner: CommunityPost.Owner) {
-    guard let accessHash = try? UserAccessHash(owner.accessHash) else { return }
-    destination = .author(id: UserId(owner.id), accessHash: accessHash)
+  func openProfile(_ user: CommunityPost.Owner) {
+    guard let accessHash = try? UserAccessHash(user.accessHash) else { return }
+    destination = .author(id: UserId(user.id), accessHash: accessHash)
   }
 
   func avatarURL(_ avatar: CommunityPost.Owner.Avatar) -> URL {

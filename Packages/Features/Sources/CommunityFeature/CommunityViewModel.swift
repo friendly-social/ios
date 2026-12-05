@@ -28,7 +28,7 @@ public final class CommunityViewModel {
   private var loadCurrentUser: (() async throws -> CommunityPost.Owner?)?
   public private(set) var deletingID: Int64?
   public var mutationError: LocalizedStringResource?
-  private var accountID: Int64?
+  private(set) var accountID: Int64?
   @ObservationIgnored @Dependency(CommunityService.self) private var service
   @ObservationIgnored @Dependency(CommunityProfileService.self) private var profileService
   private var isCurrentSession: () -> Bool = { false }
@@ -71,9 +71,9 @@ public final class CommunityViewModel {
     return true
   }
 
-  func openAuthor(_ owner: CommunityPost.Owner) {
-    guard let accessHash = try? UserAccessHash(owner.accessHash) else { return }
-    destination = .author(id: UserId(owner.id), accessHash: accessHash)
+  func openProfile(_ user: CommunityPost.Owner) {
+    guard let accessHash = try? UserAccessHash(user.accessHash) else { return }
+    destination = .author(id: UserId(user.id), accessHash: accessHash)
   }
 
   func openActivity() {

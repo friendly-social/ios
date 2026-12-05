@@ -232,7 +232,12 @@ private extension CommunityPostDetailView {
       if showsFullContent {
         selectedBodyView(displayed)
       } else {
-        CommunityPostContent(content: displayed, expandsInPlace: true) {
+        CommunityPostContent(
+          content: displayed,
+          expandsInPlace: true,
+          viewerID: model.accountID,
+          openMention: model.openProfile
+        ) {
           select(item.post)
         }
       }
@@ -291,7 +296,7 @@ private extension CommunityPostDetailView {
   @ViewBuilder
   private func authorAvatar(for post: CommunityPost) -> some View {
     if let owner = post.owner {
-      Button { model.openAuthor(owner) } label: {
+      Button { model.openProfile(owner) } label: {
         CommunityAvatar(owner: owner, avatarURL: avatarURL)
           .frame(width: Constants.avatarSize, height: Constants.avatarSize)
           .contentShape(.circle)
@@ -309,7 +314,7 @@ private extension CommunityPostDetailView {
     for post: CommunityPost, translation: CommunityPostTranslationViewModel?
   ) -> some View {
     CommunityPostHeader(
-      post: post, openAuthor: model.openAuthor, canManage: model.canManage(post),
+      post: post, openProfile: model.openProfile, canManage: model.canManage(post),
       isDeleting: model.deletingID == post.id, actionsDisabled: model.deletingID != nil,
       edit: { model.edit(post) }, delete: { Task { await model.delete(post) } },
       translation: translation)
@@ -319,7 +324,14 @@ private extension CommunityPostDetailView {
   private func selectedBodyView(_ content: CommunityFeedPost.Content) -> some View {
     if let source = content.source {
       if let document = content.document {
-        MarkdownPreview(document: document, allowsImageViewing: true)
+        MarkdownPreview(
+          document: document,
+          allowsImageViewing: true,
+          highlightsMention: { content.highlightsMention($0, viewerID: model.accountID) },
+          onMentionTapped: { id in
+            if let user = content.mentionedUser(entityID: id) { model.openProfile(user) }
+          }
+        )
       } else {
         MarkdownPreview(source: source, allowsImageViewing: true)
       }

@@ -67,8 +67,8 @@ public struct MarkdownExcerpt: Sendable {
         switch inline.kind {
         case let .text(text):
           result.append(.init(id: inline.id, kind: .text(visibleText(text))))
-        case let .mention(name):
-          result.append(.init(id: inline.id, kind: .mention(visibleText(name))))
+        case let .mention(name, entityID):
+          result.append(.init(id: inline.id, kind: .mention(visibleText(name), entityID: entityID)))
         case .image:
           guard images > Constants.zero else { truncated = true; break }
           images -= Constants.one

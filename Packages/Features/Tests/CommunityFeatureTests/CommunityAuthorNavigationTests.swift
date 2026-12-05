@@ -9,7 +9,7 @@ struct CommunityAuthorNavigationTests {
   @Test func feedAuthorOpensItsOwnProfileDestination() {
     let model = CommunityViewModel(onUnauthorized: {})
     let owner = owner()
-    model.openAuthor(owner)
+    model.openProfile(owner)
     guard case let .author(id, accessHash) = model.destination else {
       Issue.record("Expected a feed author destination")
       return
@@ -27,7 +27,7 @@ struct CommunityAuthorNavigationTests {
       Issue.record("Expected a post destination")
       return
     }
-    route.model.openAuthor(owner)
+    route.model.openProfile(owner)
     guard case let .author(id, accessHash) = route.model.navigationDestination else {
       Issue.record("Expected a local author destination")
       return
@@ -45,8 +45,8 @@ struct CommunityAuthorNavigationTests {
     let owner = CommunityPost.Owner(id: 42, accessHash: "invalid", nickname: "Anna")
     let feed = CommunityViewModel(onUnauthorized: {})
     let detail = CommunityPostDetailViewModel(post: post(owner: owner), onUnauthorized: {})
-    feed.openAuthor(owner)
-    detail.openAuthor(owner)
+    feed.openProfile(owner)
+    detail.openProfile(owner)
     #expect(feed.destination == nil)
     #expect(detail.destination == nil)
   }

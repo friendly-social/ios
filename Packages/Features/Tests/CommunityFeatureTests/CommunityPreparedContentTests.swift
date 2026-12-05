@@ -32,6 +32,22 @@ struct CommunityPreparedContentTests {
     #expect(second[0].content.document?.plainText == "Hello @Bob")
   }
 
+  @Test func highlightsOnlyMentionsOfTheViewerWithMatchingID() {
+    let myself = CommunityPost.Owner(id: 3, accessHash: "self", nickname: "Alice")
+    let other = CommunityPost.Owner(id: 4, accessHash: "other", nickname: "Alice")
+    let rich = CommunityRichText(
+      markdown: "",
+      entities: ["0": .mention(other), "1": .mention(myself)]
+    )
+    let content = CommunityFeedPost.Content(source: rich.markdown, document: nil, rich: rich)
+    #expect(content.highlightsMention("1", viewerID: 3))
+    #expect(!content.highlightsMention("0", viewerID: 3))
+    #expect(!content.highlightsMention("1", viewerID: nil))
+    #expect(content.mentionedUser(entityID: "0") == other)
+    #expect(content.mentionedUser(entityID: "1") == myself)
+    #expect(content.mentionedUser(entityID: "2") == nil)
+  }
+
   @Test func detailReusesTheDocumentPassedFromTheFeed() async {
     let post = post()
     let row = await CommunityFeedPreparationService.fixture.prepare(post)

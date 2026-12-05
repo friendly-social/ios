@@ -52,6 +52,7 @@ private extension ActivityDiscussionViewModel {
   private func openDiscussion() async throws -> ActivityDiscussion {
     switch event.content {
     case let .reply(post): try await service.openReply(post.descriptor, session)
+    case let .mention(post): try await service.openThread(post.descriptor, session)
     case let .indirectReplies(_, commonDenominator):
       try await service.openThread(commonDenominator, session)
     case .friendRequest, .friendRequestAccepted: throw ActivityError.unavailable

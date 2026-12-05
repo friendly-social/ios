@@ -12,6 +12,12 @@ struct MarkdownMentionTests {
   func rendersMentionWithoutTranslatingItsName(source: String) throws {
     let document = try MarkdownDocument(source: source, mentions: ["0": "Alice"])
     #expect(document.plainText == "Hello @Alice!")
+    var fragments: [String] = []
+    document.visitPlainText { text, id in
+      fragments.append(text)
+      return id != "0"
+    }
+    #expect(fragments == ["Hello ", "@Alice"])
     #expect(document.textSegments.map { String($0.characters) } == ["Hello ", "!"])
     let translated = try document.replacingTextSegments(with: ["Привет ", "!"])
     #expect(translated.plainText == "Привет @Alice!")
@@ -22,10 +28,11 @@ struct MarkdownMentionTests {
     let source = "[![](friendly://entity?id=0)](https://example.com)"
     let document = try MarkdownDocument(source: source, mentions: ["0": "Alice"])
     guard case let .paragraph(inlines)? = document.blocks.first?.kind,
-          case let .mention(text)? = inlines.first?.kind else {
+          case let .mention(text, entityID)? = inlines.first?.kind else {
       Issue.record("Expected linked mention")
       return
     }
+    #expect(entityID == "0")
     #expect(text.link == URL(string: "https://example.com"))
   }
 

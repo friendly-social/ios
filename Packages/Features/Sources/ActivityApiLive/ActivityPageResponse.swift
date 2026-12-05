@@ -83,6 +83,9 @@ private extension ActivityPageResponse.EventResponse {
     case "new_reply":
       guard let post, post.type != .deleted else { throw ActivityError.invalidResponse }
       content = .reply(try post.value())
+    case "mention":
+      guard let post, post.type != .deleted else { throw ActivityError.invalidResponse }
+      content = .mention(try post.value())
     case "indirect_replies":
       guard let post, let commonDenominator else { throw ActivityError.invalidResponse }
       content = .indirectReplies(post: try post.value(), commonDenominator: commonDenominator)
