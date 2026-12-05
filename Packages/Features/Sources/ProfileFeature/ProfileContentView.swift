@@ -1,3 +1,4 @@
+import AuthFeature
 import CommunityMarkdownFeature
 import Flow
 import FriendlyUIKit
@@ -14,7 +15,7 @@ struct ProfileContentView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: Constants.spacing) {
         headerView()
-        if model.canBindEmail { emailBindingButton() }
+        if model.canBindEmail { EmailBindingPrompt(action: model.showEmailBinding) }
         if case let .other(friendship, _) = profile.relationship { friendshipView(friendship) }
         Divider()
         aboutView()
@@ -56,17 +57,6 @@ private extension ProfileContentView {
       }
       Spacer(minLength: Constants.minimumSpacing)
     }
-  }
-
-  private func emailBindingButton() -> some View {
-    ActionCard(
-      title: .profileEditBindEmailButton,
-      message: .profileBindEmailHint,
-      systemImage: Constants.emailSymbol,
-      backgroundColor: Color(.emailCardBackground),
-      foregroundColor: .accentColor,
-      action: model.showEmailBinding
-    )
   }
 
   @ViewBuilder
@@ -175,7 +165,6 @@ private enum Constants {
   static let spacing: CGFloat = 16
   static let smallSpacing: CGFloat = 8
   static let linkSymbol = "arrow.up.right"
-  static let emailSymbol = "envelope"
   static let chevronSymbol = "chevron.right"
   static let minimumSpacing: CGFloat = 0
   static let socialLinkLineLimit = 1

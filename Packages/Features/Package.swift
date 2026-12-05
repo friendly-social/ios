@@ -288,6 +288,7 @@ let package = Package(
       dependencies: [
         .product(name: "Dependencies", package: "swift-dependencies"),
         "EmailAuthService",
+        "FriendlyUIKit",
       ],
       resources: [
         .process("Resources"),
