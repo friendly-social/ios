@@ -249,7 +249,7 @@ private extension ProfileEditViewModel {
       }
       return false
     }
-    if nickname.count > Nickname.maxLength {
+    if nickname.utf16.count > Nickname.maxLength {
       if reason == .save {
         error = .nicknameMaxLength
       }
@@ -282,7 +282,7 @@ private extension ProfileEditViewModel {
       return true
     }
     if socialLink.isEmpty { return true }
-    if socialLink.count > SocialLink.maxLength {
+    if socialLink.utf16.count > SocialLink.maxLength {
       if reason == .save {
         error = .socialLinkMaxLength
       }
