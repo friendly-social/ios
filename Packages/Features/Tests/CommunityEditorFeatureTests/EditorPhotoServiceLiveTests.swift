@@ -1,3 +1,4 @@
+import AVFoundation
 @testable import CommunityEditorFeature
 @testable import CommunityEditorFeatureLive
 import CommunityProfileService
@@ -8,6 +9,7 @@ import FilesApiLive
 import Foundation
 import ImageService
 @testable import ImageServiceLive
+@testable import MediaFileService
 import Models
 import Networking
 import Nuke
@@ -18,6 +20,38 @@ import UIKit
 @MainActor struct EditorPhotoServiceLiveTests {
   private let session = CommunitySession(accountID: 7, token: "token", sessionID: "session")
   private let url = URL(string: "https://example.com/uploaded.jpg")!
+
+  @Test func audioRetryReusesOriginalAndDoesNotUploadTwiceAfterReopening() async throws {
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let input = directory.appending(path: "Recording & test.wav")
+    try writeAudio(input)
+    let calls = MediaCallCount()
+    let live = try mediaClient(directory, calls: calls)
+    let file = try await live.stage(.file(input), session: session)
+    #expect(file.kind == .audio)
+    try FileManager.default.removeItem(at: input)
+    await #expect(throws: FilesApi.Error.self) {
+      try await live.upload(file, session: session) { _ in }
+    }
+    let url = try await live.upload(file, session: session) { _ in }
+    let name = URLComponents(url: url.url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value
+    #expect(name == "Recording & test.wav")
+    let reopened = try mediaClient(directory, calls: calls)
+    let restored = try await reopened.upload(file, session: session) { _ in }
+    #expect(restored == url)
+    #expect(calls.value == 2)
+  }
+
+  @Test func mediaUploadRejectsAnotherSession() async throws {
+    let live = try mediaClient(URL.temporaryDirectory, calls: MediaCallCount())
+    let other = CommunitySession(accountID: 8, token: "other", sessionID: "different")
+    let file = EditorMediaFile(id: UUID(), kind: .video)
+    await #expect(throws: CancellationError.self) {
+      try await live.upload(file, session: other) { _ in }
+    }
+  }
 
   @Test func corruptStoredPhotoKeepsFeatureErrorContract() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
@@ -245,6 +279,34 @@ private extension EditorPhotoServiceLiveTests {
     }.pngData())
   }
 
+  private func writeAudio(_ url: URL) throws {
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1))
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4410))
+    buffer.frameLength = buffer.frameCapacity
+    let audio = try AVAudioFile(forWriting: url, settings: format.settings)
+    try audio.write(from: buffer)
+  }
+
+  private func mediaClient(
+    _ directory: URL, calls: MediaCallCount
+  ) throws -> EditorMediaServiceLive {
+    let credentials = session
+    let remote = try #require(URL(string: "https://api.getfriend.ly/files/download/1/test"))
+    let descriptor = try fileDescriptor()
+    return withDependencies {
+      $0[CommunityProfileService.self].isCurrentSession = { $0 == credentials }
+      $0[FilesApi.self].uploadMedia = { file, auth in
+        #expect(auth.accountID == credentials.accountID)
+        #expect(file.format == .wav)
+        let count = calls.increment()
+        if count == 1 { throw FilesApi.Error.serverError(statusCode: 503) }
+        return descriptor
+      }
+      $0[FilesApi.self].downloadURL = { _ in remote }
+      $0[MediaFileService.self].remember = { _, _, _ in }
+    } operation: { EditorMediaServiceLive(directory: directory) }
+  }
+
   private func fileDescriptor() throws -> FileDescriptor {
     try FileDescriptor(id: FileId(1200), accessHash: FileAccessHash(String(repeating: "a", count: 256)))
   }
@@ -279,5 +341,17 @@ private actor LateUpload {
     let file = try! FileDescriptor(id: FileId(1200), accessHash: FileAccessHash(String(repeating: "a", count: 256)))
     completion?.resume(returning: file)
     completion = nil
+  }
+}
+
+private final class MediaCallCount: Sendable {
+  private let count = Mutex(0)
+  var value: Int { count.withLock { $0 } }
+
+  func increment() -> Int {
+    count.withLock {
+      $0 += 1
+      return $0
+    }
   }
 }
