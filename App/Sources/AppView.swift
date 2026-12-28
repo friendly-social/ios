@@ -1,5 +1,6 @@
 import AudioPlayerFeature
 import CommunityFeature
+import FriendlyUIKit
 import ProfileFeature
 import ScannerFeature
 import SignUpFeature
@@ -81,10 +82,13 @@ private extension AppView {
     ) { destination in
       switch destination {
       case let .notification(notification):
-        notificationContent(id: notification.id)
-          .id(notification.id)
-          .task { await viewModel.loadNotification(id: notification.id) }
-          .toolbar(.hidden, for: .tabBar)
+        NotificationDestinationView(
+          notification: notification,
+          load: { viewModel.startNotificationLoading(id: notification.id) },
+          onUnauthorized: viewModel.routeToSignUp
+        )
+        .id(notification.id)
+        .hidesTabBar()
       }
     }
   }
@@ -127,17 +131,26 @@ private extension AppView {
       secondaryButton: .cancel(Text(.friendLinkCancelButton))
     )
   }
+}
 
-  @ViewBuilder
-  private func notificationContent(id: UUID) -> some View {
-    if case let .notification(notification) = viewModel.destination, notification.id == id {
-      resolvedNotificationContent(notification)
-    }
+private struct NotificationDestinationView: View {
+  let notification: AppViewModel.Notification
+  let load: () -> Void
+  let onUnauthorized: () -> Void
+
+  var body: some View {
+    contentView()
+      .onAppear {
+        if case .pending = notification.state { load() }
+      }
   }
+}
 
+private extension NotificationDestinationView {
   @ViewBuilder
-  private func resolvedNotificationContent(_ notification: AppViewModel.Notification) -> some View {
-    if let content = notification.content {
+  private func contentView() -> some View {
+    switch notification.state {
+    case let .opened(content):
       switch content {
       case let .profile(id, accessHash):
         ProfileView(mode: .otherProfile(.init(id: id, accessHash: accessHash)))
@@ -145,24 +158,24 @@ private extension AppView {
         CommunityDiscussionView(
           details: discussion.details,
           highlightedReplyID: discussion.replyID,
-          onUnauthorized: viewModel.routeToSignUp,
+          onUnauthorized: onUnauthorized,
           author: ProfileView.init(authorID:accessHash:)
         )
       }
-    } else if notification.failed {
-      notificationError(id: notification.id)
-    } else {
+    case .failed:
+      notificationError()
+    case .pending, .loading:
       ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
 
-  private func notificationError(id: UUID) -> some View {
+  private func notificationError() -> some View {
     ContentUnavailableView {
       Label(.notificationOpenTitle, systemImage: Constants.error)
     } description: {
       Text(.notificationOpenError)
     } actions: {
-      Button(.notificationOpenRetry) { Task { await viewModel.loadNotification(id: id) } }
+      Button(.notificationOpenRetry, action: load)
     }
   }
 }

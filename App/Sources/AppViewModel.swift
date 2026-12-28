@@ -13,7 +13,14 @@ import SwiftUI
 @Observable
 final class AppViewModel: ProfileSessionRouting {
   @ObservationIgnored @Dependency(NotificationOpeningService.self) private var notifications
-  var destination: Destination?
+  @ObservationIgnored private var notificationTask: Task<Void, Never>?
+  var destination: Destination? {
+    didSet {
+      guard oldValue?.id != destination?.id else { return }
+      notificationTask?.cancel()
+      notificationTask = nil
+    }
+  }
 
   @ObservationIgnored @Dependency(ProfileFormService.self) var profileFormService
   @ObservationIgnored @Dependency(FriendAccessService.self) private var friendAccessService
@@ -176,20 +183,37 @@ final class AppViewModel: ProfileSessionRouting {
 }
 
 extension AppViewModel {
+  func startNotificationLoading(id: UUID) {
+    guard destination?.id == id, notificationTask == nil else { return }
+    notificationTask = Task { [weak self] in
+      await self?.loadNotification(id: id)
+      if self?.destination?.id == id { self?.notificationTask = nil }
+    }
+  }
+
   func loadNotification(id: UUID) async {
-    guard case var .notification(notification) = destination,
-      notification.id == id, notification.content == nil, !notification.isLoading
-    else { return }
+    guard case let .notification(notification) = destination, notification.id == id else { return }
+    switch notification.state {
+    case .pending, .failed: break
+    case .loading, .opened: return
+    }
     guard let session = notification.session ?? notifications.currentSession() else {
       routeToSignUp()
       return
     }
     notification.session = session
-    notification.isLoading = true
-    notification.failed = false
-    destination = .notification(notification)
-    defer { finishNotificationLoading(id: id) }
-    await resolveNotification(notification, session: session)
+    notification.state = .loading
+    do {
+      let content = try await notifications.open(
+        selection: notification.selection,
+        session: session
+      )
+      guard canFinish(notification, session: session) else { return }
+      notification.state = .opened(content)
+    } catch {
+      guard canFinish(notification, session: session) else { return }
+      notification.state = .failed
+    }
   }
 }
 
@@ -283,35 +307,17 @@ private extension AppViewModel {
     }
   }
 
-  private func resolveNotification(_ pending: Notification, session: CommunitySession) async {
-    var notification = pending
-    let id = notification.id
-    do {
-      let content = try await notifications.open(
-        selection: notification.selection,
-        session: session
-      )
-      guard !Task.isCancelled, notifications.isCurrentSession(session), destination?.id == id
-      else { return }
-      notification.content = content
-      destination = .notification(notification)
-    } catch is CancellationError {
-      return
-    } catch NotificationOpeningError.unauthorized {
-      if !Task.isCancelled, destination?.id == id, notifications.currentSession() == nil {
-        routeToSignUp()
-      }
-    } catch {
-      guard !Task.isCancelled, notifications.isCurrentSession(session), destination?.id == id
-      else { return }
-      notification.failed = true
-      destination = .notification(notification)
+  private func canFinish(_ notification: Notification, session: CommunitySession) -> Bool {
+    guard destination?.id == notification.id else { return false }
+    guard !Task.isCancelled else {
+      notification.state = .pending
+      return false
     }
-  }
-
-  private func finishNotificationLoading(id: UUID) {
-    guard case var .notification(notification) = destination, notification.id == id else { return }
-    notification.isLoading = false
-    destination = .notification(notification)
+    guard notifications.isCurrentSession(session) else {
+      if notifications.currentSession() == nil { routeToSignUp() }
+      else { destination = nil }
+      return false
+    }
+    return true
   }
 }

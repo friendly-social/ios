@@ -2,6 +2,7 @@ import CommunityProfileService
 import Foundation
 import NotificationDetailsApi
 import NotificationOpeningService
+import Observation
 
 extension AppViewModel {
   enum Destination: Hashable, Identifiable {
@@ -14,20 +15,27 @@ extension AppViewModel {
     }
   }
 
-  struct Notification: Hashable {
+  @Observable
+  final class Notification: Hashable {
+    enum State {
+      case pending
+      case loading
+      case opened(OpenedNotification)
+      case failed
+    }
+
     let id = UUID()
     let selection: NotificationSelection
     var session: CommunitySession?
-    var content: OpenedNotification?
-    var isLoading = false
-    var failed = false
+    var state = State.pending
 
-    static func == (lhs: Self, rhs: Self) -> Bool {
-      lhs.id == rhs.id && lhs.isLoading == rhs.isLoading && lhs.failed == rhs.failed
-        && (lhs.content == nil) == (rhs.content == nil)
+    init(selection: NotificationSelection) {
+      self.selection = selection
     }
 
-    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+    static func == (lhs: Notification, rhs: Notification) -> Bool { lhs === rhs }
+
+    func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
   }
 
   enum Screen: Hashable {

@@ -14,7 +14,7 @@ struct AppNotificationNavigationTests {
     let result = try profile()
     let model = makeModel { _, _ in result }
     withObservationTracking {
-      _ = model.destination
+      _ = model.notification?.state
     } onChange: {
       changes.withLock { $0 += 1 }
     }
@@ -31,17 +31,20 @@ struct AppNotificationNavigationTests {
       await gate.wait()
       return result
     }
-    let id = try #require(model.destination?.id)
-    let load = Task { await model.loadNotification(id: id) }
+    let presented = try #require(model.notification)
+    let route = model.destination
+    let load = Task { await model.loadNotification(id: presented.id) }
     await gate.waitForRequest()
     withObservationTracking {
-      _ = model.destination
+      _ = presented.state
     } onChange: {
       changes.withLock { $0 += 1 }
     }
     await gate.resume()
     await load.value
-    #expect(model.notification?.content != nil)
+    #expect(presented.content != nil)
+    #expect(model.notification === presented)
+    #expect(model.destination == route)
     #expect(changes.withLock { $0 } > 0)
   }
 
@@ -83,6 +86,14 @@ struct AppNotificationNavigationTests {
     #expect(model.notification?.isLoading == false)
   }
 
+  @Test func cancelledServiceRequestLeavesTheVisibleScreenRetryable() async throws {
+    let model = makeModel { _, _ in throw CancellationError() }
+    let id = try #require(model.destination?.id)
+    await model.loadNotification(id: id)
+    #expect(model.notification?.failed == true)
+    #expect(model.notification?.isLoading == false)
+  }
+
   @Test func changedAccountCannotShowThePreviousAccountsContent() async throws {
     let active = Mutex(true)
     let result = try profile()
@@ -91,8 +102,7 @@ struct AppNotificationNavigationTests {
       return result
     }
     await model.loadNotification(id: try #require(model.destination?.id))
-    #expect(model.notification?.content == nil)
-    #expect(model.notification?.failed == false)
+    #expect(model.destination == nil)
   }
 
   @Test func returningBackPreventsALateResultFromReopeningTheScreen() async throws {
@@ -192,5 +202,22 @@ private extension AppViewModel {
   var notification: Notification? {
     guard case let .notification(notification) = destination else { return nil }
     return notification
+  }
+}
+
+private extension AppViewModel.Notification {
+  var content: OpenedNotification? {
+    guard case let .opened(value) = state else { return nil }
+    return value
+  }
+
+  var isLoading: Bool {
+    if case .loading = state { return true }
+    return false
+  }
+
+  var failed: Bool {
+    if case .failed = state { return true }
+    return false
   }
 }
