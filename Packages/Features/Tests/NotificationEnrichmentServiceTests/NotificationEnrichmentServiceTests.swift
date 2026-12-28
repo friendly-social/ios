@@ -29,15 +29,17 @@ struct NotificationEnrichmentServiceTests {
     #expect(content.body.isEmpty)
   }
 
-  @Test func rendersReplyAndKeepsNavigationContextWithoutTheSessionToken() async throws {
+  @Test(arguments: [false, true])
+  func rendersPostAndPreservesItsNavigationTarget(isMention: Bool) async throws {
     let session = try session()
+    let target: NotificationTarget = isMention
+      ? .mention(id: 12, accessHash: "post-hash") : .reply(id: 12, accessHash: "post-hash")
     let result = await withDependencies {
       $0[NotificationSessionStorage.self].load = { session }
       $0[NotificationDetailsApi.self].content = { _, _ in
-        NotificationContent(
-          details: .reply(nickname: "Kai", text: "Thanks!"),
-          target: .reply(id: 12, accessHash: "reply-hash")
-        )
+        let details: NotificationDetails = isMention
+          ? .mention(nickname: "Kai", text: "Thanks!") : .reply(nickname: "Kai", text: "Thanks!")
+        return NotificationContent(details: details, target: target)
       }
     } operation: {
       await NotificationEnrichmentService.liveValue.content(request: request())
@@ -48,8 +50,7 @@ struct NotificationEnrichmentServiceTests {
     let encoded = try #require(content.userInfo["friendly.context"] as? String)
     #expect(!encoded.contains(session.token.string))
     let context = try JSONDecoder().decode(NotificationContext.self, from: Data(encoded.utf8))
-    let target = context.target(notificationID: 42, accountID: 7)
-    #expect(target == .reply(id: 12, accessHash: "reply-hash"))
+    #expect(context.target(notificationID: 42, accountID: 7) == target)
   }
 
   @Test func unknownEventPreservesTheOriginalFallback() async throws {

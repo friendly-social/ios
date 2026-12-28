@@ -20,6 +20,10 @@ struct NotificationPresentation: Sendable {
       title = String(localized: .pushReplyTitle(nickname))
       body = text
       senderImage = image
+    case let .mention(nickname, text, image):
+      title = String(localized: .pushMentionTitle(nickname))
+      body = text
+      senderImage = image
     }
   }
 }

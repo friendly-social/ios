@@ -35,6 +35,23 @@
         }
       }
     },
+    "push.mentionTitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ mentioned you"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Упоминание от %@"
+          }
+        }
+      }
+    },
     "push.replyTitle" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -24,11 +24,13 @@ public struct NotificationContent: Sendable {
 public enum NotificationTarget: Equatable, Sendable {
   case profile(id: UserId, accessHash: UserAccessHash)
   case reply(id: Int64, accessHash: String)
+  case mention(id: Int64, accessHash: String)
 }
 
 public enum NotificationDetails: Equatable, Sendable {
   case friendRequest(nickname: String, isMutual: Bool, senderImage: NotificationSenderImage? = nil)
   case reply(nickname: String, text: String, senderImage: NotificationSenderImage? = nil)
+  case mention(nickname: String, text: String, senderImage: NotificationSenderImage? = nil)
 }
 
 public struct NotificationSenderImage: Equatable, Sendable {

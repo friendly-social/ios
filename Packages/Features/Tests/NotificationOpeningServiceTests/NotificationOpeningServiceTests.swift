@@ -93,6 +93,29 @@ struct NotificationOpeningServiceTests {
     #expect(result.details.post.id == 10)
   }
 
+  @Test(arguments: [false, true])
+  func mentionOpensItsOwnPostWithOrWithoutExtensionContext(cached: Bool) async throws {
+    let target = NotificationTarget.mention(id: 12, accessHash: "mention")
+    let context = NotificationContext(notificationID: 42, accountID: 7, target: target)
+    let data = try JSONEncoder().encode(context)
+    let restored = try JSONDecoder().decode(NotificationContext.self, from: data)
+    let service = withDependencies {
+      $0[ActivityService.self].openThread = { descriptor, session in
+        #expect(descriptor == PostDescriptor(id: 12, accessHash: "mention"))
+        #expect(session == Fixtures.session)
+        return Fixtures.discussion()
+      }
+    } operation: {
+      makeService { _, _ in
+        #expect(!cached)
+        return target
+      }
+    }
+    let selection = NotificationSelection(id: 42, context: cached ? restored : nil)
+    let result = try await service.open(selection: selection, session: Fixtures.session)
+    guard case .discussion = result else { Issue.record("Expected a discussion"); return }
+  }
+
   @Test func aSessionChangeDiscardsTheResolvedTarget() async throws {
     let active = Mutex(true)
     let target = try profileTarget()

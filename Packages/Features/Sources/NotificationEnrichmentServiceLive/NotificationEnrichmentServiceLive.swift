@@ -12,10 +12,10 @@ struct NotificationEnrichmentServiceLive: Sendable {
   @Dependency(NotificationSessionStorage.self) private var sessions
 
   func content(request: UNNotificationRequest) async -> UNNotificationContent? {
-    guard let rawID = request.content.userInfo["id"] as? String,
-          let id = Int64(rawID), id > 0,
+    guard let selection = NotificationSelection(userInfo: request.content.userInfo),
           let session = try? sessions.load(),
-          let details = try? await notificationDetails.content(id: id, session: session) else {
+          let details = try? await notificationDetails.content(id: selection.id, session: session)
+    else {
       return nil
     }
     guard !Task.isCancelled, (try? sessions.load()) == session,
@@ -27,11 +27,11 @@ struct NotificationEnrichmentServiceLive: Sendable {
     content.body = presentation.body
     if let target = details.target {
       let context = NotificationContext(
-        notificationID: id,
+        notificationID: selection.id,
         accountID: session.userID.int64,
         target: target
       )
-      store(context, in: content)
+      context.store(in: &content.userInfo)
     }
     let enriched = await communicationContent(from: content, presentation: presentation)
     guard !Task.isCancelled, (try? sessions.load()) == session else { return nil }
@@ -40,11 +40,6 @@ struct NotificationEnrichmentServiceLive: Sendable {
 }
 
 private extension NotificationEnrichmentServiceLive {
-  private func store(_ context: NotificationContext, in content: UNMutableNotificationContent) {
-    guard let data = try? JSONEncoder().encode(context) else { return }
-    content.userInfo["friendly.context"] = String(decoding: data, as: UTF8.self)
-  }
-
   private func communicationContent(
     from original: UNNotificationContent,
     presentation: NotificationPresentation

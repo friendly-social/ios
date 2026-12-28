@@ -37,6 +37,22 @@ struct NotificationDetailsApiTests {
     #expect(target == .profile(id: UserId(9), accessHash: try UserAccessHash(hash)))
   }
 
+  @Test(arguments: ["new_reply", "mention"])
+  func opensNotificationWithConcretePost(type: String) async throws {
+    let body = """
+    {"type":"\(type)","post":{"id":12,"accessHash":"post-hash",
+      "owner":{"nickname":"Kai"},"rich":{"markdown":"Hello","entities":{}}}}
+    """
+    let api = makeAPI { _ in HTTPResponse(data: Data(body.utf8), statusCode: 200) }
+    let content = try await api.content(id: 42, session: makeSession())
+    let expected: NotificationTarget = type == "mention"
+      ? .mention(id: 12, accessHash: "post-hash") : .reply(id: 12, accessHash: "post-hash")
+    #expect(content.target == expected)
+    let details: NotificationDetails = type == "mention"
+      ? .mention(nickname: "Kai", text: "Hello") : .reply(nickname: "Kai", text: "Hello")
+    #expect(content.details == details)
+  }
+
   @Test func replyNotificationIncludesTheExactReplyDescriptor() async throws {
     let body = """
     {"type":"new_reply","post":{"type":"plain","id":12,"accessHash":"reply-hash",
