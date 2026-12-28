@@ -70,6 +70,7 @@ private extension CommunityPostCard {
     CommunityPostTranslationView(original: content, allowsTranslation: canTranslate) { displayed, translation in
       VStack(alignment: .leading, spacing: Constants.headerSpacing) {
         postHeaderView()
+        CommunitySharedByView(post: post, avatarURL: avatarURL, openProfile: openProfile)
         CommunityPostContent(
           content: displayed,
           expandsInPlace: false,

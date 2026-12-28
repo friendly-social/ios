@@ -300,14 +300,11 @@ private extension CommunityPostDetailView {
       ) { displayed, translation in
         VStack(alignment: .leading, spacing: Constants.postSpacing) {
           headerView(for: post, translation: translation)
+          CommunitySharedByView(post: post, avatarURL: avatarURL, openProfile: model.openProfile)
           content(displayed)
             .environment(\.selectsMarkdownText, true)
             .textSelection(.enabled)
-          if showsFooter {
-            CommunityPostFooter(
-              post: post, avatarURL: avatarURL,
-              alignment: .leading, showsReplySymbol: false, reply: reply)
-          }
+          if showsFooter { footerView(post, reply: reply) }
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -315,6 +312,28 @@ private extension CommunityPostDetailView {
     .padding(.horizontal, Constants.padding)
     .padding(.top, Constants.postTopPadding)
     .padding(.bottom, Constants.postBottomPadding)
+  }
+
+  private func footerView(_ post: CommunityPost, reply: @escaping () -> Void) -> some View {
+    HStack(spacing: Constants.spacing) {
+      CommunityPostFooter(
+        post: post, avatarURL: avatarURL,
+        alignment: .leading, showsReplySymbol: false, reply: reply)
+      if post.descriptor == model.post.descriptor, model.canShare {
+        Button {
+          Task { await model.toggleShare() }
+        } label: {
+          Label(model.isShared ? .postUnshare : .postShare, systemImage: Constants.shareIcon)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(model.isShared ? Color.accentColor : Color.secondary)
+            .frame(minHeight: Constants.controlHeight)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(model.isSharing || model.replyComposer?.isPublishing == true)
+        .accessibilityIdentifier("community.share")
+      }
+    }
   }
 
   @ViewBuilder
@@ -472,6 +491,7 @@ private extension CommunityPostDetailView {
 }
 
 private enum Constants {
+  static let shareIcon = "arrow.2.squarepath"
   static let zero: CGFloat = 0
   static let spacing: CGFloat = 10
   static let postSpacing: CGFloat = 4
