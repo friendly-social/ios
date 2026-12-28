@@ -38,17 +38,33 @@ struct VideoCompressorTests {
     let output = directory.appending(path: "result.mp4")
     try await makeClip(at: input)
     try padClip(at: input)
-    let handle = Mutex<Task<URL, Error>?>(nil)
-    let work = Task {
-      try await VideoCompressor.compress(input: input, output: output) { _ in
-        handle.withLock { $0?.cancel() }
-      }
-    }
-    handle.withLock { $0 = work }
-    defer { handle.withLock { $0 = nil } }
+    let work = cancelOnFirstFrame(input: input, output: output)
     await #expect(throws: CancellationError.self) { try await work.value }
     #expect(!FileManager.default.fileExists(atPath: output.path))
     #expect(FileManager.default.fileExists(atPath: input.path))
+  }
+
+  @Test func cancellingOneCompressionLeavesConcurrentOutputIntact() async throws {
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let input = directory.appending(path: "source.mp4")
+    let cancelledOutput = directory.appending(path: "cancelled.mp4")
+    let completedOutput = directory.appending(path: "completed.mp4")
+    try await makeClip(at: input, frames: 300)
+    try padClip(at: input)
+    let completed = Task {
+      try await VideoCompressor.compress(input: input, output: completedOutput) { _ in }
+    }
+    let cancelled = cancelOnFirstFrame(input: input, output: cancelledOutput)
+    await #expect(throws: CancellationError.self) { try await cancelled.value }
+    let result = try await completed.value
+    #expect(result == completedOutput)
+    #expect(!FileManager.default.fileExists(atPath: cancelledOutput.path))
+    #expect(FileManager.default.fileExists(atPath: input.path))
+    let asset = AVURLAsset(url: result)
+    #expect(try await asset.loadTracks(withMediaType: .video).count == 1)
+    #expect(abs(try await asset.load(.duration).seconds - 10) < 0.1)
   }
 
   @Test func invalidInputDoesNotCreateOutput() async throws {
@@ -78,6 +94,21 @@ struct VideoCompressorTests {
 }
 
 private extension VideoCompressorTests {
+  func cancelOnFirstFrame(input: URL, output: URL) -> Task<URL, Error> {
+    let (start, signal) = AsyncStream<Void>.makeStream()
+    let handle = Mutex<Task<URL, Error>?>(nil)
+    let task = Task {
+      defer { handle.withLock { $0 = nil } }
+      for await _ in start { break }
+      return try await VideoCompressor.compress(input: input, output: output) { _ in
+        handle.withLock { $0?.cancel() }
+      }
+    }
+    handle.withLock { $0 = task }
+    signal.finish()
+    return task
+  }
+
   func padClip(at url: URL) throws {
     let file = try FileHandle(forWritingTo: url)
     defer { try? file.close() }
@@ -89,7 +120,7 @@ private extension VideoCompressorTests {
     try file.write(contentsOf: Data(repeating: 0, count: size - 8))
   }
 
-  func makeClip(at url: URL) async throws {
+  func makeClip(at url: URL, frames: Int = 30) async throws {
     let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
     let input = AVAssetWriterInput(
       mediaType: .video,
@@ -117,7 +148,7 @@ private extension VideoCompressorTests {
       memset(base, 80, CVPixelBufferGetDataSize(pixel))
     }
     CVPixelBufferUnlockBaseAddress(pixel, [])
-    for frame in 0..<30 {
+    for frame in 0..<frames {
       while !input.isReadyForMoreMediaData {
         try Task.checkCancellation()
         guard writer.status == .writing else {

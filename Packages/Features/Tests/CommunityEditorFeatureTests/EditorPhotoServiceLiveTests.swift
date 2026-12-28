@@ -53,6 +53,69 @@ import UIKit
     }
   }
 
+  @Test(arguments: [0, 1]) func audioSizeBoundary(extraBytes: Int) async throws {
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let input = directory.appending(path: "boundary.wav")
+    try writeAudio(input)
+    let handle = try FileHandle(forWritingTo: input)
+    try handle.truncate(atOffset: UInt64(20 * 1024 * 1024 + extraBytes))
+    try handle.close()
+    let live = try mediaClient(directory, calls: MediaCallCount())
+    if extraBytes == 0 {
+      let file = try await live.stage(.file(input), session: session)
+      #expect(file.kind == .audio)
+    } else {
+      await #expect(throws: EditorMediaError.tooLarge) {
+        try await live.stage(.file(input), session: session)
+      }
+    }
+  }
+
+  @Test(arguments: ["wav", "mp4"])
+  func corruptMediaCannotBeStaged(extensionName: String) async throws {
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let input = directory.appending(path: "corrupt.\(extensionName)")
+    try Data("invalid media".utf8).write(to: input)
+    let live = try mediaClient(directory, calls: MediaCallCount())
+    await #expect(throws: (any Error).self) {
+      try await live.stage(.file(input), session: session)
+    }
+  }
+
+  @Test func interruptedMediaUploadRetriesOriginalMultipartContent() async throws {
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let input = directory.appending(path: "recording.wav")
+    try writeAudio(input)
+    let original = try Data(contentsOf: input)
+    let calls = MediaCallCount()
+    let transport = interruptedTransport(original: original, calls: calls)
+    let files = filesClient(transport)
+    let credentials = session
+    let live = withDependencies {
+      $0[CommunityProfileService.self].isCurrentSession = { $0 == credentials }
+      $0[FilesApi.self] = files
+      $0[MediaFileService.self].remember = { _, _, _ in }
+    } operation: { EditorMediaServiceLive(directory: directory) }
+    let file = try await live.stage(.file(input), session: session)
+    try FileManager.default.removeItem(at: input)
+    let fractions = Mutex<[Double]>([])
+    await #expect(throws: FilesApi.Error.self) {
+      try await live.upload(file, session: session) { event in
+        if case .uploading(let fraction) = event { fractions.withLock { $0.append(fraction) } }
+      }
+    }
+    #expect(fractions.withLock { $0 } == [0, 0.5])
+    let uploaded = try await live.upload(file, session: session) { _ in }
+    #expect(uploaded.url.lastPathComponent == String(repeating: "a", count: 256))
+    #expect(calls.value == 2)
+  }
+
   @Test func corruptStoredPhotoKeepsFeatureErrorContract() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -285,6 +348,22 @@ private extension EditorPhotoServiceLiveTests {
     buffer.frameLength = buffer.frameCapacity
     let audio = try AVAudioFile(forWriting: url, settings: format.settings)
     try audio.write(from: buffer)
+  }
+
+  private func interruptedTransport(original: Data, calls: MediaCallCount) -> HTTPTransport {
+    var transport = HTTPTransport()
+    transport.uploadWithProgress = { request, body, progress in
+      #expect(request.value(forHTTPHeaderField: "X-User-Id") == "7")
+      #expect(request.value(forHTTPHeaderField: "X-Token") == "token")
+      #expect(try Self.multipartContent(request, body: body) == original)
+      if calls.increment() == 1 {
+        progress.report(0.5)
+        throw URLError(.networkConnectionLost)
+      }
+      progress.report(1)
+      return Self.uploadResponse(status: 200)
+    }
+    return transport
   }
 
   private func mediaClient(
