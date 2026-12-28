@@ -1,30 +1,41 @@
+import CommunityEditorFeature
 import CommunityMarkdownFeature
 import CommunityService
 import Foundation
-import ProfileFeature
+import FriendlyUIKit
+import Models
 import SwiftUI
+import VideoPlayerFeature
 
-struct CommunityPostDetailView: View {
+struct CommunityPostDetailView<Author: View>: View {
+  private let author: (UserId, UserAccessHash) -> Author
   @Bindable private var model: CommunityPostDetailViewModel
   @Environment(\.scenePhase) private var scenePhase
-  @FocusState private var isReplyFocused: Bool
+  @State private var requestedVideo: URL?
+  @State private var repliedPostToReveal: Int64?
+  @State private var isShowingSheet = false
   @State private var didPosition = false
+  @State private var replyBarHeight: CGFloat = 0
   @State private var highlightedReplyID: Int64?
   private let avatarURL: (CommunityPost.Owner.Avatar) -> URL
   private let currentUser: CommunityPost.Owner?
-  private let focusReplyOnAppear: Bool
+  @State private var focusReplyOnAppear: Bool
   private let initialReplyID: Int64?
 
   init(
     model: CommunityPostDetailViewModel, currentUser: CommunityPost.Owner?,
     avatarURL: @escaping (CommunityPost.Owner.Avatar) -> URL,
     focusReplyOnAppear: Bool = false,
-    initialReplyID: Int64? = nil
+    initialReplyID: Int64? = nil,
+    initialVideo: URL? = nil,
+    author: @escaping (UserId, UserAccessHash) -> Author
   ) {
+    self.author = author
+    _requestedVideo = State(initialValue: initialVideo)
     self.model = model
     self.currentUser = currentUser
     self.avatarURL = avatarURL
-    self.focusReplyOnAppear = focusReplyOnAppear
+    _focusReplyOnAppear = State(initialValue: focusReplyOnAppear)
     self.initialReplyID = initialReplyID
   }
 
@@ -70,23 +81,29 @@ private extension CommunityPostDetailView {
       .background(Constants.background)
       .navigationTitle(.postTitle)
       .navigationBarTitleDisplayMode(.inline)
-      .safeAreaBar(edge: .bottom) { replyBar() }
-      .sheet(item: $model.sheetDestination) { destinationView($0) }
+      .hidesTabBar()
+      .safeAreaBar(edge: .bottom) {
+        replyBar()
+          .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { replyBarHeight = $0 }
+      }
+      .overlay(alignment: .bottom) {
+        if replyBarHeight > 0 {
+          replySuggestions().padding(.bottom, replyBarHeight)
+        }
+      }
+      .sheet(item: $model.sheetDestination, onDismiss: sheetDismissed) {
+        destinationView($0)
+          .onAppear { isShowingSheet = true }
+      }
       .navigationDestination(item: $model.navigationDestination) { destination in
         switch destination {
         case let .author(id, accessHash):
-          ProfileView(mode: .otherProfile(.init(id: id, accessHash: accessHash)))
+          author(id, accessHash)
         case .compose, .edit: EmptyView()
         }
       }
       .task { await model.activate() }
       .task(id: highlightedReplyID) { await clearHighlight() }
-      .task {
-        if focusReplyOnAppear {
-          await Task.yield()
-          isReplyFocused = true
-        }
-      }
       .refreshable { await model.load() }
       .onDisappear { model.stop() }
       .onChange(of: scenePhase) {
@@ -112,38 +129,51 @@ private extension CommunityPostDetailView {
   private func scrollView() -> some View {
     ScrollViewReader { proxy in
       ScrollView {
-        LazyVStack(alignment: .leading, spacing: Constants.zero) {
-          chainView()
+        VStack(alignment: .leading, spacing: Constants.zero) {
+          ancestorsView()
+          selectedPostView().id(model.post.id)
           repliesView()
         }
       }
       .scrollDismissesKeyboard(.interactively)
-      .onChange(of: model.loaded) {
-        guard model.loaded, !didPosition else { return }
-        didPosition = true
-        let target = initialReplyID.flatMap { id in
-          model.replies.contains(where: { $0.id == id }) ? id : nil
-        }
-        proxy.scrollTo(target ?? model.post.id, anchor: .top)
-        highlightedReplyID = target
-      }
+      // The previous offset can fall outside the shorter thread after sending.
+      .id(model.scrollToReplyID)
+      .onChange(of: model.loaded, initial: true) { positionInitially(using: proxy) }
       .onChange(of: model.scrollToReplyID) {
-        guard let id = model.scrollToReplyID else { return }
-        Task { @MainActor in
-          await Task.yield()
-          withAnimation(.easeOut(duration: Constants.selectionDuration)) {
-            proxy.scrollTo(id, anchor: .bottom)
-          }
-        }
+        if !isShowingSheet { revealSentReply() }
+      }
+      .onChange(of: repliedPostToReveal) {
+        guard let id = repliedPostToReveal, id == model.post.id else { return }
+        proxy.scrollTo(id, anchor: .bottom)
       }
     }
   }
 
-  private func chainView() -> some View {
-    VStack(alignment: .leading, spacing: Constants.zero) {
-      ancestorsView()
-      selectedPostView().id(model.post.id)
+  private func sheetDismissed() {
+    isShowingSheet = false
+    revealSentReply()
+  }
+
+  private func revealSentReply() {
+    guard let id = model.scrollToReplyID, id == model.post.id, id != repliedPostToReveal else {
+      return
     }
+    didPosition = true
+    repliedPostToReveal = id
+  }
+
+  private func positionInitially(using proxy: ScrollViewProxy) {
+    guard model.loaded, !didPosition, model.scrollToReplyID != model.post.id else { return }
+    didPosition = true
+    let target = initialReplyID.flatMap { id in
+      model.replies.contains(where: { $0.id == id }) ? id : nil
+    }
+    if let target {
+      proxy.scrollTo(target, anchor: .top)
+    } else if !model.ancestorRows.isEmpty {
+      proxy.scrollTo(model.post.id, anchor: .top)
+    }
+    highlightedReplyID = target
   }
 
   @ViewBuilder
@@ -162,6 +192,7 @@ private extension CommunityPostDetailView {
   private func selectedPostView() -> some View {
     postLayout(for: model.post, original: selectedContent) { displayed in
       selectedBodyView(displayed)
+        .environment(\.requestedMarkdownVideo, $requestedVideo)
     } reply: {
       model.reply(to: model.post)
     }
@@ -169,7 +200,7 @@ private extension CommunityPostDetailView {
 
   @ViewBuilder
   private func repliesView() -> some View {
-    repliesHeaderView()
+    CommunitySectionHeader(title: .postRepliesTitle)
     if model.isLoading && !model.loaded { loadingView() }
     if let error = model.loadError { errorView(error) { Task { await model.load() } } }
     if model.loaded && model.replies.isEmpty && model.pendingReplies.isEmpty {
@@ -188,26 +219,15 @@ private extension CommunityPostDetailView {
   }
 
   private func replyGroupView(_ group: CommunityDiscussionReply) -> some View {
-    VStack(alignment: .leading, spacing: Constants.zero) {
-      ForEach(group.rows) { reply in
-        let isLast = reply.id == group.rows.last?.id
-        postRow(reply, showsFooter: isLast, showsFullContent: group.rows.count > 1)
-          .frame(minHeight: isLast ? nil : Constants.connectedPostMinimumHeight, alignment: .topLeading)
-          .overlay { if !isLast { connectorView() } }
-          .background(highlightedReplyID == reply.id ? Constants.highlight : .clear)
-          .id(reply.id)
-      }
-    }
-  }
-
-  private func repliesHeaderView() -> some View {
-    VStack(spacing: Constants.zero) {
-      Divider()
-      Text(.postRepliesTitle)
-        .font(.headline)
-        .frame(maxWidth: .infinity, minHeight: Constants.repliesHeaderHeight, alignment: .leading)
-        .padding(.horizontal, Constants.padding)
-      Divider()
+    ForEach(group.rows) { reply in
+      let isLast = reply.id == group.rows.last?.id
+      postRow(reply, showsFooter: isLast, showsFullContent: group.rows.count > 1)
+        .frame(
+          minHeight: isLast ? nil : Constants.connectedPostMinimumHeight, alignment: .topLeading
+        )
+        .overlay { if !isLast { connectorView() } }
+        .background(highlightedReplyID == reply.id ? Constants.highlight : .clear)
+        .id(reply.id)
     }
   }
 
@@ -237,7 +257,8 @@ private extension CommunityPostDetailView {
           expandsInPlace: true,
           viewerID: model.accountID,
           openMention: model.openProfile
-        ) {
+        ) { video in
+          requestedVideo = video
           select(item.post)
         }
       }
@@ -279,9 +300,11 @@ private extension CommunityPostDetailView {
         VStack(alignment: .leading, spacing: Constants.postSpacing) {
           headerView(for: post, translation: translation)
           content(displayed)
+            .environment(\.selectsMarkdownText, true)
+            .textSelection(.enabled)
           if showsFooter {
             CommunityPostFooter(
-              owners: post.replyPreviews, avatarURL: avatarURL,
+              post: post, avatarURL: avatarURL,
               alignment: .leading, showsReplySymbol: false, reply: reply)
           }
         }
@@ -367,6 +390,14 @@ private extension CommunityPostDetailView {
     .frame(maxWidth: .infinity).padding(Constants.padding)
   }
 
+  @ViewBuilder
+  private func replySuggestions() -> some View {
+    if let composer = model.replyComposer, model.destination == nil, composer.isReady,
+       !composer.isPublishing, !composer.isPerformingAction {
+      MentionSuggestionsView(editor: composer.editor)
+    }
+  }
+
   private func replyBar() -> some View {
     HStack(alignment: .top, spacing: Constants.spacing) {
       CommunityAvatar(owner: currentUser, avatarURL: avatarURL)
@@ -398,12 +429,19 @@ private extension CommunityPostDetailView {
   private func inputView(_ composer: CommunityComposerViewModel) -> some View {
     if !composer.isReady {
       ProgressView().frame(maxWidth: .infinity, minHeight: Constants.controlHeight)
-    } else if composer.plainText != nil {
-      TextField(.postReplyPlaceholder, text: Binding(
-        get: { composer.plainText ?? "" }, set: { composer.setPlainText($0) }), axis: .vertical)
-        .focused($isReplyFocused)
-        .lineLimit(1...4)
+    } else if model.destination?.composer === composer {
+      Text(verbatim: composer.editor.plainText)
+        .lineLimit(1)
         .frame(maxWidth: .infinity, minHeight: Constants.controlHeight, alignment: .leading)
+    } else if composer.plainText != nil || composer.editor.isMentionReply {
+      CommunityReplyField(
+        editor: composer.editor,
+        placeholder: .postReplyPlaceholder,
+        autofocus: focusReplyOnAppear
+      )
+      .onAppear { focusReplyOnAppear = false }
+      .id(composer.id)
+      .frame(maxWidth: .infinity, minHeight: Constants.controlHeight, alignment: .leading)
     } else {
       Button(.postReplyMarkdownDraft) { model.expandEditor() }
         .lineLimit(1)
@@ -438,7 +476,6 @@ private enum Constants {
   static let postSpacing: CGFloat = 4
   static let postTopPadding: CGFloat = 12
   static let postBottomPadding: CGFloat = 8
-  static let repliesHeaderHeight: CGFloat = 52
   static let avatarSpacing: CGFloat = 10
   static let avatarSize: CGFloat = 40
   static let barAvatarSize: CGFloat = 40

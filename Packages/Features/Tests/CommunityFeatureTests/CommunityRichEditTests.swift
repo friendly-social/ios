@@ -17,7 +17,8 @@ struct CommunityRichEditTests {
     }
     var saved: CommunityPost?
     let model = makeEditModel(post: Self.post(rich), service: service, onSaved: { saved = $0 })
-    #expect(model.editor.sourceOnly)
+    #expect(!model.editor.sourceOnly)
+    #expect(model.editor.plainText == "Hello @Alice")
     model.editor.loadSource("Hello again ![](friendly://entity?id=0)")
     await model.saveButtonTapped()
     let expected = CommunityRichText(markdown: model.editor.markdown, entities: rich.entities)

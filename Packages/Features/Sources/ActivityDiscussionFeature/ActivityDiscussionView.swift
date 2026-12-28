@@ -1,6 +1,7 @@
 import ActivityService
 import CommunityFeature
 import CommunityProfileService
+import ProfileFeature
 import SwiftUI
 
 public struct ActivityDiscussionView: View {
@@ -34,7 +35,7 @@ private extension ActivityDiscussionView {
     if let discussion = model.discussion {
       CommunityDiscussionView(
         details: discussion.details, highlightedReplyID: discussion.replyID,
-        onUnauthorized: onUnauthorized)
+        onUnauthorized: onUnauthorized, author: ProfileView.init(authorID:accessHash:))
     } else if let error = model.error {
       ContentUnavailableView {
         Label(.activityDiscussionTitle, systemImage: Constants.error)

@@ -5,13 +5,19 @@ import CommunityProfileService
 import CommunityService
 import Dependencies
 import Foundation
+import ImageService
 import Observation
 import SwiftNavigation
 
 @MainActor @Observable
 public final class CommunityComposerViewModel: Identifiable {
+  public typealias PublicationHandler = (
+    PostDescriptor, CommunityPostSubmission, LocalizedStringResource?
+  ) async -> Void
+
   public let id = UUID()
   public let editor = CommunityEditorViewModel(source: "")
+  private(set) var isPrivate = false
   public private(set) var isReady = false
   public private(set) var published: PostDescriptor?
   public private(set) var publicationError: LocalizedStringResource?
@@ -33,21 +39,24 @@ public final class CommunityComposerViewModel: Identifiable {
   @ObservationIgnored private var noticeTask: Task<Void, Never>?
   @ObservationIgnored private var restoreTask: Task<Void, Never>?
   @ObservationIgnored private var editorObservation: ObserveToken?
-  private let onPublished: (PostDescriptor, String, LocalizedStringResource?) async -> Void
-  @ObservationIgnored private var observedText = ""
+  private let onPublished: PublicationHandler
+  @ObservationIgnored private var observedPost = CommunityPostSubmission(rich: .init(markdown: ""))
   @ObservationIgnored private var observedCursor: Int?
+  private let continuesThread: () async throws -> Bool
   private let replyTarget: PostDescriptor?
   private let suppressDraft: (String) -> Bool
   private let didSaveDraft: (String) -> Void
 
   public init(
     replyTo target: PostDescriptor? = nil,
+    continuesThread: @escaping () async throws -> Bool = { false },
     suppressDraft: @escaping (String) -> Bool = { _ in false },
     didSaveDraft: @escaping (String) -> Void = { _ in },
     onUnauthorized: @escaping () -> Void,
-    onPublished: @escaping (PostDescriptor, String, LocalizedStringResource?) async -> Void = { _, _, _ in }
+    onPublished: @escaping PublicationHandler = { _, _, _ in }
   ) {
     self.replyTarget = target
+    self.continuesThread = continuesThread
     self.suppressDraft = suppressDraft
     self.didSaveDraft = didSaveDraft
     self.onUnauthorized = onUnauthorized
@@ -77,8 +86,29 @@ public final class CommunityComposerViewModel: Identifiable {
     return true
   }
 
+  @ObservationIgnored @Dependency(ImageService.self) private var images
+
+  func avatarData(for avatar: CommunityPost.Owner.Avatar) async -> Data? {
+    try? await images.load(profileService.avatarURL(avatar))
+  }
+
+  var showsPrivacyControl: Bool {
+    replyTarget == nil && (!editor.richText.entities.isEmpty || isPrivate)
+  }
+
+  func setPrivate(_ value: Bool) {
+    guard showsPrivacyControl, isReady, operation == .idle else { return }
+    isPrivate = value
+    textChanged()
+  }
+
+  var needsPrivateRecipient: Bool {
+    isPrivate && editor.richText.entities.isEmpty
+  }
+
   public var canPublish: Bool {
-    isReady && operation == .idle && published == nil && editor.canPublish && isCurrentSession()
+    !needsPrivateRecipient && isReady && operation == .idle && published == nil
+      && editor.canPublish && isCurrentSession()
   }
 
   public var isPublishing: Bool { operation == .publishing }
@@ -113,17 +143,17 @@ public final class CommunityComposerViewModel: Identifiable {
 
   public func textChanged() {
     guard isReady, operation == .idle, published == nil, isCurrentSession() else { return }
-    let text = editor.markdown
+    let post = submission
     let cursor = draftCursor
-    let contentChanged = text != observedText
+    let contentChanged = post != observedPost
     guard contentChanged || cursor != observedCursor else { return }
-    observedText = text
+    observedPost = post
     observedCursor = cursor
     if contentChanged {
       hideSavedNotice()
       draftSaved = false
     }
-    scheduleSave(text, cursor: cursor, showsNotice: contentChanged)
+    scheduleSave(post, cursor: cursor, showsNotice: contentChanged)
   }
 
   @discardableResult
@@ -151,17 +181,17 @@ public final class CommunityComposerViewModel: Identifiable {
     publicationError = nil
     requiresRetryConfirmation = false
     needsRetryConfirmation = false
-    let text = editor.markdown
+    let post = submission
     defer { operation = .idle }
     _ = await flushDraft()
     guard isCurrentSession(), !Task.isCancelled else { return }
     do {
-      let descriptor = try await publish(text)
+      let descriptor = try await publish(post)
       guard isCurrentSession() else { return }
       published = descriptor
       await removePublishedDraft()
       guard isCurrentSession() else { return }
-      await onPublished(descriptor, text, draftError)
+      await onPublished(descriptor, post, draftError)
     } catch { handlePublicationError(error) }
   }
 
@@ -177,7 +207,8 @@ public final class CommunityComposerViewModel: Identifiable {
       try await drafts.remove()
       guard isCurrentSession() else { return false }
       editor.loadSource("")
-      observedText = ""
+      isPrivate = false
+      observedPost = submission
       observedCursor = draftCursor
       requiresRetryConfirmation = false
       needsRetryConfirmation = false
@@ -214,7 +245,8 @@ private extension CommunityComposerViewModel {
       let snapshot = try await drafts.load()
       guard isCurrentSession(), !Task.isCancelled else { return }
       if let snapshot {
-        editor.loadSource(snapshot.content)
+        isPrivate = replyTarget == nil && snapshot.isPrivate
+        editor.loadRichText(.init(markdown: snapshot.content, entities: snapshot.entities))
         editor.restoreCursor(snapshot.cursor)
         draftSaved = true
       }
@@ -222,19 +254,32 @@ private extension CommunityComposerViewModel {
       guard isCurrentSession(), !Task.isCancelled else { return }
       draftError = .composerRestoreError
     }
-    observedText = editor.markdown
+    observedPost = submission
     observedCursor = draftCursor
     isReady = true
   }
 
-  private func publish(_ text: String) async throws -> PostDescriptor {
-    if let replyTarget { return try await service.reply(replyTarget, text) }
-    return try await service.publish(text)
+  private var submission: CommunityPostSubmission {
+    .init(rich: editor.richText, isPrivate: isPrivate)
+  }
+
+  private func publish(_ post: CommunityPostSubmission) async throws -> PostDescriptor {
+    if let replyTarget {
+      let continues: Bool
+      do { continues = try await continuesThread() }
+      catch CommunityError.unauthorized { throw CommunityError.unauthorized }
+      catch { throw ReplyPreparationError.detailsUnavailable }
+      guard isCurrentSession(), !Task.isCancelled else { throw CancellationError() }
+      let target = CommunityReplyTarget(post: replyTarget, continueThread: continues)
+      return try await service.reply(parent: target, rich: post.rich)
+    }
+    return try await service.publish(post: post)
   }
 
   private func handlePublicationError(_ error: Error) {
     guard isCurrentSession() else { return }
     switch error {
+    case ReplyPreparationError.detailsUnavailable: publicationError = .postRepliesLoadError
     case CommunityError.unauthorized:
       publicationError = .sessionExpired
       onUnauthorized()
@@ -260,7 +305,7 @@ private extension CommunityComposerViewModel {
     return drafts
   }
 
-  private func scheduleSave(_ text: String, cursor: Int?, showsNotice: Bool) {
+  private func scheduleSave(_ post: CommunityPostSubmission, cursor: Int?, showsNotice: Bool) {
     let previous = saveTask
     let clock = clock
     previous?.cancel()
@@ -268,9 +313,9 @@ private extension CommunityComposerViewModel {
       await previous?.value
       do { try await clock.sleep(for: Constants.autosaveDelay) } catch { return }
       guard !Task.isCancelled else { return }
-      await self?.save(text, cursor: cursor)
+      await self?.save(post, cursor: cursor)
       guard !Task.isCancelled else { return }
-      if showsNotice { self?.showSavedNotice(for: text) }
+      if showsNotice { self?.showSavedNotice(for: post.rich.markdown) }
     }
   }
 
@@ -280,7 +325,7 @@ private extension CommunityComposerViewModel {
       draftError = .composerSaveError
       return
     }
-    await save(editor.markdown, cursor: draftCursor)
+    await save(submission, cursor: draftCursor)
   }
 
   private func cancelPendingSave() async {
@@ -320,19 +365,26 @@ private extension CommunityComposerViewModel {
     }
   }
 
-  private func save(_ text: String, cursor: Int?) async {
+  private func save(_ post: CommunityPostSubmission, cursor: Int?) async {
     guard let drafts, published == nil, isCurrentSession() else { return }
     do {
-      try await drafts.save(.init(content: text, cursor: cursor))
+      try await drafts.save(.init(
+        content: post.rich.markdown,
+        cursor: cursor,
+        entities: post.rich.entities,
+        isPrivate: post.isPrivate
+      ))
       guard isCurrentSession() else { return }
       draftError = nil
-      draftSaved = editor.markdown == text
+      draftSaved = submission == post
     } catch {
       guard isCurrentSession() else { return }
       draftError = .composerSaveError
     }
   }
 }
+
+private enum ReplyPreparationError: Error { case detailsUnavailable }
 
 private enum ComposerOperation {
   case idle, publishing, discarding

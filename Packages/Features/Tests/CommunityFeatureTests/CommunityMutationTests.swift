@@ -146,8 +146,7 @@ struct CommunityMutationTests {
       list: { _ in throw CommunityError.unavailable },
       edit: { _, text in await state.recordEditedText(text) }
     ), drafts: drafts, accountID: 7)
-    await model.didPublish(.init(id: 42, accessHash: "hash"), text: "Опубликован", warning: nil)
-    model.stop()
+    await publishLocally(in: model)
     await model.load()
     let post = try #require(model.posts.first)
     guard case .awaitingDetails = post else { Issue.record("Expected local confirmed post"); return }
@@ -166,8 +165,7 @@ struct CommunityMutationTests {
   @Test func newlyPublishedPostCanBeDeletedBeforeDetailsArrive() async throws {
     let state = MutationTestState()
     let model = makeFeedModel(feedPreparation: .fixture, service: service(delete: { id in await state.recordDeletedID(id) }), drafts: drafts, accountID: 7)
-    await model.didPublish(.init(id: 42, accessHash: "hash"), text: "Опубликован", warning: nil)
-    model.stop()
+    await publishLocally(in: model)
     let post = try #require(model.posts.first)
     await model.deleteConfirmed(post)
     #expect(state.deletedID == 42)
@@ -183,8 +181,7 @@ struct CommunityMutationTests {
       list: { _ in .init(data: [fullPost], nextId: nil) },
       edit: { _, _ in await state.waitForVoidCompletion() }
     ), drafts: drafts, accountID: 7)
-    await model.didPublish(fullPost.descriptor, text: "Опубликован", warning: nil)
-    model.stop()
+    await publishLocally(in: model, descriptor: fullPost.descriptor)
     let local = try #require(model.posts.first)
     model.editButtonTapped(local)
     let editor = try #require(model.destination?.editor)
@@ -458,6 +455,18 @@ private final class MutationTestState {
 }
 
 private extension CommunityMutationTests {
+  private func publishLocally(
+    in model: CommunityViewModel,
+    descriptor: PostDescriptor = .init(id: 42, accessHash: "hash")
+  ) async {
+    await model.didPublish(
+      descriptor,
+      submission: .init(rich: .init(markdown: "Опубликован")),
+      warning: nil
+    )
+    model.stop()
+  }
+
   private func post(ownerID: Int64 = 7) throws -> CommunityPost {
     .published(.init(
       descriptor: .init(id: 42, accessHash: "post-hash"), text: "**Исходный**",

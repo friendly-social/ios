@@ -1362,6 +1362,23 @@
         }
       }
     },
+    "profile_friends_and_others" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ and others"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ и другие"
+          }
+        }
+      }
+    },
     "profile_see_all" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -3,7 +3,7 @@ import CustomDump
 import Dependencies
 import DiscoveryFeedService
 @testable import FeedFeature
-import FriendlyUIKit
+@testable import FriendlyUIKit
 import Models
 @testable import ProfileFeature
 import ProfileService
@@ -285,15 +285,15 @@ struct ProfileViewModelTests {
     #expect(model.photoDestination == nil)
   }
 
-  @Test(arguments: [(0, 0, 0), (3, 3, 0), (5, 5, 0), (10, 5, 5), (17, 5, 12)])
-  func commonFriendsPreviewLimitsAvatars(count: Int, shown: Int, remaining: Int) throws {
+  @Test(arguments: [(0, 0, false), (3, 3, false), (5, 5, false), (6, 5, true), (17, 5, true)])
+  func commonFriendsPreviewLimitsAvatars(count: Int, shown: Int, hasOthers: Bool) throws {
     let friends = try (0..<count).map { index in
       try FriendSummary(id: UserId(Int64(index)), accessHash: UserAccessHash(String(repeating: "b", count: 256)),
                        nickname: Nickname("Friend \(index)"), avatarURL: nil)
     }
     let preview = FriendsPreview(friends: friends)
     expectNoDifference(preview.avatars.count, shown)
-    expectNoDifference(preview.remainingCount, remaining)
+    expectNoDifference(preview.hasOthers, hasOthers)
     expectNoDifference(preview.avatars.map(\.id), Array(friends.prefix(shown)).map(\.id))
     #expect(!preview.names.contains("Friend 5"))
   }

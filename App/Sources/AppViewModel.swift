@@ -5,12 +5,13 @@ import FriendAccessService
 import Models
 import NotificationDetailsApi
 import NotificationOpeningService
+import ProfileFeature
 import ProfileFormService
 import SwiftUI
 
 @MainActor
 @Observable
-final class AppViewModel {
+final class AppViewModel: ProfileSessionRouting {
   @ObservationIgnored @Dependency(NotificationOpeningService.self) private var notifications
   var destination: Destination?
 

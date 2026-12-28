@@ -1,5 +1,5 @@
-import CommunityService
 @testable import CommunityApiLive
+import CommunityService
 import Foundation
 import Testing
 
@@ -62,6 +62,7 @@ struct CommunityPostMetadataTests {
     #expect(post.owner?.avatar?.accessHash == "file-hash")
     #expect(post.edited == true)
     #expect(post.date != nil)
+    #expect(!post.isPrivate)
   }
 
   @Test(arguments: ["2026-09-23T10:30:00Z", "2026-09-23T13:30:00+03:00"])
@@ -77,12 +78,13 @@ struct CommunityPostMetadataTests {
     let owner: [String: Any] = ["id": 7, "accessHash": "owner", "nickname": "Alex"]
     var entity: [String: Any] = ["type": "mention", "user": owner]
     var object: [String: Any] = [
-      "id": 1, "accessHash": "hash", "owner": owner, "edited": false,
+      "id": 1, "accessHash": "hash", "owner": owner, "edited": false, "private": true,
       "instant": "2026-09-23T10:30:00Z",
       "rich": ["markdown": "Hi ![](friendly://entity?id=0)", "entities": ["0": entity]],
     ]
     let data = try JSONSerialization.data(withJSONObject: object)
     let post = try JSONDecoder().decode(CommunityPostResponse.self, from: data).post
+    #expect(post.isPrivate)
     #expect(post.rich?.entities["0"] == .mention(.init(id: 7, accessHash: "owner", nickname: "Alex")))
     entity["type"] = "future"
     object["rich"] = ["markdown": "Hi", "entities": ["0": entity]]

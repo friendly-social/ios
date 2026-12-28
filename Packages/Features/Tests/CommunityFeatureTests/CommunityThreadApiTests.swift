@@ -123,7 +123,7 @@ private actor ThreadHTTPFixture {
     let reply = try #require(body["replyTo"] as? [String: Any])
     let parent = try #require(reply["post"] as? [String: Any])
     let rich = try #require(body["rich"] as? [String: Any])
-    #expect(reply["continueThread"] as? Bool == false)
+    #expect(reply["continueThread"] as? Bool == (parent["id"] as? Int64 != 1))
     #expect((rich["entities"] as? [String: Any])?.isEmpty == true)
     publications.append(try Publication(
       parentID: #require(parent["id"] as? Int64),
@@ -161,6 +161,7 @@ private actor ThreadHTTPFixture {
     let markdown = "Post \(id) ![](friendly://entity?id=0)"
     var post = communityPostPayload(id: id, accessHash: "hash-\(id)", markdown: markdown, mentions: true)
     post["type"] = "plain"
+    post["sharedBy"] = [["id": 51, "nickname": "Alex", "accessHash": "test-share"]]
     return post
   }
 

@@ -1,3 +1,4 @@
+import AudioPlayerFeature
 import CommunityFeature
 import ProfileFeature
 import ScannerFeature
@@ -15,6 +16,7 @@ struct AppView: View {
 
   var body: some View {
     destinationView
+      .environment(\.profileSessionRouter, viewModel)
       .animation(.easeInOut(duration: 0.3), value: viewModel.screen)
       .transition(.opacity)
       .onAppear {
@@ -60,7 +62,7 @@ private extension AppView {
         service: viewModel.profileFormService,
       )
     case .main:
-      mainView()
+      mainView().markdownAudioPlayback()
     case .qrAddFriend:
       ScanToUseAppView(
         onEmailLogin: viewModel.onEmailLogin,
@@ -143,7 +145,8 @@ private extension AppView {
         CommunityDiscussionView(
           details: discussion.details,
           highlightedReplyID: discussion.replyID,
-          onUnauthorized: viewModel.routeToSignUp
+          onUnauthorized: viewModel.routeToSignUp,
+          author: ProfileView.init(authorID:accessHash:)
         )
       }
     } else if notification.failed {

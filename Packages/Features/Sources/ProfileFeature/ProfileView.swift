@@ -1,13 +1,27 @@
 import AuthFeature
+import FriendlyUIKit
 import Models
 import NetworkQRCodeFeature
 import PhotoViewerFeature
 import SwiftUI
 
+@MainActor public protocol ProfileSessionRouting: AnyObject {
+  func routeToSignUp()
+}
+
+public extension EnvironmentValues {
+  @Entry var profileSessionRouter: (any ProfileSessionRouting)?
+}
+
 public struct ProfileView: View {
+  @Environment(\.profileSessionRouter) private var sessionRouter
   @State private var showSignUpConfirmation = false
   @State private var showFriendDeclineConfirmation = false
   @State private var viewModel: ProfileViewModel
+
+  public init(authorID: UserId, accessHash: UserAccessHash) {
+    self.init(mode: .otherProfile(.init(id: authorID, accessHash: accessHash)))
+  }
 
   public init(mode: Mode) {
     viewModel = ProfileViewModel(mode: mode)
@@ -32,8 +46,8 @@ public struct ProfileView: View {
         destinationView(destination)
       }
       .toolbar { toolbarContent() }
-      .toolbarVisibility(viewModel.enableSignOut ? .automatic : .hidden, for: .tabBar)
-      .onAppear { viewModel.appear() }
+      .hidesTabBar(!viewModel.enableSignOut)
+      .onAppear { viewModel.appear(sessionRouter: sessionRouter) }
       .onChange(of: viewModel.shouldDismiss) { _, dismissRequested in
         if dismissRequested { dismiss() }
       }

@@ -1,4 +1,5 @@
 import CommunityEditorFeature
+import CommunityService
 import SwiftUI
 
 public struct CommunityComposerView: View {
@@ -70,7 +71,38 @@ private extension CommunityComposerView {
       if !model.editor.markdown.isEmpty { discardButton() }
     }
     ToolbarSpacer(.fixed, placement: .topBarTrailing)
+    if model.showsPrivacyControl {
+      ToolbarItem(placement: .topBarTrailing) { privacyButton() }
+      ToolbarSpacer(.fixed, placement: .topBarTrailing)
+    }
     ToolbarItem(placement: .confirmationAction) { submitButton() }
+  }
+
+  private func privacyButton() -> some View {
+    let recipients = model.editor.mentionedUsers
+    return Menu {
+      if recipients.isEmpty {
+        Text(.postPrivateNeedsRecipient)
+      } else {
+        Section {
+          ForEach(recipients, id: \.id) { user in
+            RecipientLabel(user: user, model: model)
+          }
+        } header: {
+          Text(model.isPrivate ? .postPrivateAudience : .postPotentialAudience)
+        }
+      }
+    } label: {
+      Label(
+        .postMentionVisibility, systemImage: model.isPrivate ? Constants.locked : Constants.lock)
+    } primaryAction: {
+      model.setPrivate(!model.isPrivate)
+    }
+    .menuOrder(.fixed)
+    .tint(model.isPrivate ? Color.accentColor : nil)
+    .accessibilityAddTraits(model.isPrivate ? .isSelected : [])
+    .disabled(!controlsEnabled)
+    .accessibilityIdentifier("community.mentionPrivacy")
   }
 
   private func titleView() -> some View {
@@ -118,16 +150,19 @@ private extension CommunityComposerView {
   }
 
   private func close() {
+    model.editor.resignFocus()
     model.perform {
       if await model.flushDraft() { dismiss() } else { confirmsClose = true }
     }
   }
 
   private func discard() {
+    model.editor.resignFocus()
     model.perform { if await model.discard() { dismiss() } }
   }
 
   private func publish(confirmedRetry: Bool = false) {
+    model.editor.resignFocus()
     model.perform {
       await model.publish(confirmedRetry: confirmedRetry)
       if model.published != nil { dismiss() }
@@ -181,7 +216,50 @@ private extension CommunityComposerView {
   }
 }
 
+private struct RecipientLabel: View {
+  let user: CommunityPost.Owner
+  let model: CommunityComposerViewModel
+  @State private var avatar: UIImage?
+
+  var body: some View {
+    Label {
+      Text(verbatim: user.nickname)
+    } icon: {
+      if let avatar {
+        Image(uiImage: avatar).renderingMode(.original)
+      } else {
+        Image(systemName: Constants.person)
+      }
+    }
+    .task(id: user.avatar) {
+      avatar = nil
+      guard let reference = user.avatar, let data = await model.avatarData(for: reference),
+            let image = UIImage(data: data), !Task.isCancelled else { return }
+      avatar = thumbnail(image)
+    }
+  }
+}
+
+private extension RecipientLabel {
+  private func thumbnail(_ image: UIImage) -> UIImage {
+    let rect = CGRect(origin: .zero, size: Constants.avatarSize)
+    let scale = max(rect.width / image.size.width, rect.height / image.size.height)
+    let width = image.size.width * scale
+    let height = image.size.height * scale
+    return UIGraphicsImageRenderer(size: rect.size).image { _ in
+      UIBezierPath(ovalIn: rect).addClip()
+      image.draw(
+        in: CGRect(
+          x: rect.midX - width / 2, y: rect.midY - height / 2, width: width, height: height))
+    }
+  }
+}
+
 private enum Constants {
+  static let avatarSize = CGSize(width: 28, height: 28)
+  static let person = "person.crop.circle.fill"
+  static let lock = "lock.open"
+  static let locked = "lock.fill"
   static let titleSpacing: CGFloat = 2
   static let close = "xmark"
   static let delete = "trash"

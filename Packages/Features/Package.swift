@@ -152,6 +152,7 @@ let package = Package(
         "CommunityFeature",
         "CommunityProfileService",
         "CommunityService",
+        "ProfileFeature",
       ],
       resources: [.process("Resources")]
     ),
@@ -163,6 +164,7 @@ let package = Package(
         "ActivityFeature",
         "ActivityService",
         "CommunityProfileService",
+        "FriendlyUIKit",
         "ProfileFeature",
       ]
     ),
@@ -327,6 +329,7 @@ let package = Package(
         .product(name: "Flow", package: "SwiftUI-Flow"),
         .product(name: "Models", package: "Domain"),
         "AuthFeature",
+        "CommunityFeature",
         "CommunityMarkdownFeature",
         "CommunityMarkdownService",
         "FriendlyUIKit",
@@ -585,6 +588,7 @@ let package = Package(
       dependencies: [
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesMacros", package: "swift-dependencies"),
+        .product(name: "Models", package: "Domain"),
       ]
     ),
     .target(
@@ -611,6 +615,7 @@ let package = Package(
       dependencies: [
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "AccountStorageService", package: "Infrastructure"),
+        .product(name: "Models", package: "Domain"),
         "CommunityApi",
         "CommunityService",
       ]
@@ -655,10 +660,20 @@ let package = Package(
       ]
     ),
     .target(
+      name: "CommunityPostListFeature",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "Sharing", package: "swift-sharing"),
+        .product(name: "Models", package: "Domain"),
+        "CommunityService",
+      ]
+    ),
+    .target(
       name: "CommunityFeature",
       dependencies: [
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesMacros", package: "swift-dependencies"),
+        .product(name: "ImageService", package: "Infrastructure"),
         .product(name: "Models", package: "Domain"),
         .product(name: "NukeUI", package: "Nuke"),
         .product(name: "SwiftNavigation", package: "swift-navigation"),
@@ -667,11 +682,12 @@ let package = Package(
         "CommunityEditorFeature",
         "CommunityMarkdownFeature",
         "CommunityMarkdownService",
+        "CommunityPostListFeature",
         "CommunityProfileService",
         "CommunityService",
         "FriendlyUIKit",
         "PostTranslationService",
-        "ProfileFeature",
+        "VideoPlayerFeature",
       ],
       resources: [
         .process("Resources"),
@@ -690,6 +706,7 @@ let package = Package(
       dependencies: [
         "ActivityRootFeature",
         "CommunityFeature",
+        "ProfileFeature",
       ],
       resources: [
         .process("Resources"),

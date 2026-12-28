@@ -5,12 +5,14 @@ import CommunityProfileService
 import CommunityService
 import Dependencies
 import Foundation
+import Models
 
 @MainActor
 func makeFeedModel(
   feedPreparation: CommunityFeedPreparationService = .fixture,
   service: CommunityService,
   drafts: CommunityDrafts,
+  profileSelection: ProfileSelection? = nil,
   accountID: Int64 = 7,
   initialCurrentUser: CommunityPost.Owner? = nil,
   loadCurrentUser: @escaping () async throws -> CommunityPost.Owner? = { nil },
@@ -31,7 +33,7 @@ func makeFeedModel(
       post: drafts,
       reply: replyDrafts)
   } operation: {
-    let model = CommunityViewModel(onUnauthorized: onUnauthorized)
+    let model = CommunityViewModel(profile: profileSelection, onUnauthorized: onUnauthorized)
     _ = model.start()
     return model
   }

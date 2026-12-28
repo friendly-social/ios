@@ -31,7 +31,7 @@ struct FeedSwipeCardView: View {
     .clipShape(.rect(cornerRadius: Constants.cornerRadius))
     .shadow(color: Constants.shadowColor, radius: Constants.shadowRadius)
     .offset(x: translation.width, y: translation.height)
-    .rotationEffect(.degrees(Double(translation.width / Constants.rotationSensitivity)))
+    .rotationEffect(cardAngle)
     .scrollDisabled(dragDirection == .horizontal)
     .scrollBounceBehavior(.basedOnSize)
     .simultaneousGesture(cardGesture())
@@ -39,13 +39,17 @@ struct FeedSwipeCardView: View {
 }
 
 private extension FeedSwipeCardView {
+  private var cardAngle: Angle {
+    .degrees(Double(translation.width / Constants.rotationSensitivity))
+  }
+
   private func avatarView() -> some View {
     CandidateAvatarView(url: entry.avatarUrl).overlay {
       VStack {
         if entry.isRequest {
-          CandidateBadgeView(title: .feedLikedYou)
+          candidateBadge(.feedLikedYou)
         } else if entry.isExtendedNetwork {
-          CandidateBadgeView(title: .feedExtendedNetwork)
+          candidateBadge(.feedExtendedNetwork)
         }
         Spacer()
         CandidateInterestsView(
@@ -55,6 +59,18 @@ private extension FeedSwipeCardView {
         .padding(.bottom)
       }
     }
+  }
+
+  private func candidateBadge(_ title: LocalizedStringResource) -> some View {
+    Text(title)
+      .font(.caption)
+      .bold()
+      .foregroundStyle(.secondary)
+      .padding()
+      .glassEffect(.regular, in: .rect(cornerRadius: Constants.cornerRadius))
+      .rotationEffect(-cardAngle)
+      .padding()
+      .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   private func descriptionView() -> some View {
@@ -85,7 +101,7 @@ private extension FeedSwipeCardView {
     }
     .buttonStyle(.plain)
     .glassEffect(
-      .regular.tint(.gray.opacity(Constants.glassTintOpacity)).interactive(),
+      .regular.tint(.gray.opacity(Constants.glassTintOpacity)),
       in: Circle(),
     )
   }
@@ -102,7 +118,7 @@ private extension FeedSwipeCardView {
     }
     .buttonStyle(.plain)
     .glassEffect(
-      .regular.tint(.accentColor).interactive(),
+      .regular.tint(.accentColor),
       in: Circle(),
     )
     .contentShape(.rect)
@@ -110,11 +126,15 @@ private extension FeedSwipeCardView {
 
   private func actionsView() -> some View {
     HStack {
+      // Rotated glass uses the transformed bounding box and drifts away from its label.
       dislikeButton()
+        .rotationEffect(-cardAngle)
       Spacer()
       commonFriendsButton()
+        .rotationEffect(-cardAngle)
       Spacer()
       likeButton()
+        .rotationEffect(-cardAngle)
     }
     .padding(.bottom)
     .padding(.horizontal)
@@ -125,7 +145,7 @@ private extension FeedSwipeCardView {
   private func commonFriendsButton() -> some View {
     if !entry.friendsPreview.avatars.isEmpty {
       Button(action: entry.onOpenFriends) {
-        FriendsAvatarsView(preview: entry.friendsPreview)
+        FriendsAvatarsView(preview: entry.friendsPreview, style: .discovery(others: .feedAndOthers))
       }
       .buttonStyle(.plain)
       .accessibilityLabel(.feedCommonFriends)
@@ -344,25 +364,6 @@ private extension CandidateInterestsView {
       LinearGradient(colors: [.clear, .black], startPoint: .trailing, endPoint: .leading)
         .frame(width: Constants.interestsEdgeWidth)
     }
-  }
-}
-
-private struct CandidateBadgeView: View {
-  private let title: LocalizedStringResource
-
-  init(title: LocalizedStringResource) {
-    self.title = title
-  }
-
-  var body: some View {
-    Text(title)
-      .font(.caption)
-      .bold()
-      .foregroundStyle(.secondary)
-      .padding()
-      .glassEffect(.regular, in: .rect(cornerRadius: Constants.cornerRadius))
-      .padding()
-      .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 

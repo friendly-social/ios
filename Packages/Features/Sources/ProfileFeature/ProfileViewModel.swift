@@ -1,3 +1,4 @@
+import CommunityFeature
 import CommunityMarkdownService
 import Dependencies
 import Foundation
@@ -14,6 +15,7 @@ final class ProfileViewModel {
   private let mode: ProfileView.Mode
   private var reloadTask: Task<Void, Never>?
   private var friendsTask: Task<Void, Never>?
+  private(set) var posts: CommunityViewModel?
   private(set) var state: State = .loading
   private(set) var descriptionDocument: MarkdownDocument?
   private(set) var friendsState: FriendsState = .loading
@@ -42,6 +44,14 @@ final class ProfileViewModel {
   var enableEdit: Bool {
     guard enableSignOut, case .success = state else { return false }
     return true
+  }
+
+  var showsPosts: Bool {
+    guard case let .success(profile) = state else { return false }
+    switch profile.relationship {
+    case .own, .other(.friends, _): return true
+    case .other: return false
+    }
   }
 
   var canBindEmail: Bool {
@@ -74,7 +84,14 @@ final class ProfileViewModel {
 
   func showEditProfile() { destination = .edit }
   func editProfileDismissed() { startReload() }
-  func appear() { startReload() }
+  func appear(sessionRouter: (any ProfileSessionRouting)?) {
+    if posts == nil, let sessionRouter {
+      posts = CommunityViewModel(profile: profileSelection) { [weak sessionRouter] in
+        sessionRouter?.routeToSignUp()
+      }
+    }
+    makeReloadTask(preservePages: true)
+  }
   func clearAlertError() { alertError = nil }
   func showInvitation() { destination = .invitation }
 
@@ -92,7 +109,8 @@ final class ProfileViewModel {
       description: profile.info.description,
       interests: profile.info.interests,
       socialUrl: profile.info.socialUrl,
-      email: email
+      email: email,
+      isFrozen: profile.info.isFrozen
     )
     state = .success(LoadedProfile(info: info, relationship: profile.relationship))
   }
@@ -185,23 +203,32 @@ private extension ProfileViewModel {
   private func startReload() { makeReloadTask() }
 
   @discardableResult
-  private func makeReloadTask() -> Task<Void, Never> {
+  private func makeReloadTask(preservePages: Bool = false) -> Task<Void, Never> {
     reloadTask?.cancel()
     let task = Task<Void, Never> { [weak self] in
-      await self?.performReload()
+      await self?.performReload(preservePages: preservePages)
     }
     reloadTask = task
     return task
   }
 
-  private func performReload() async {
+  private func reloadPosts(preservePages: Bool) async {
+    if preservePages, posts?.hasMoreThanOnePage == true { return }
+    guard showsPosts, let posts, posts.accountID != nil || posts.start() else { return }
+    await posts.load()
+  }
+
+  private func performReload(preservePages: Bool) async {
     do {
       guard let profile = try await service.loadProfile(profileSelection) else { return }
       let document = await service.prepareDescription(profile.info.description.string)
       try Task.checkCancellation()
+      let wasShowingPosts = showsPosts
       descriptionDocument = document
       state = .success(profile)
+      async let refresh: Void = reloadPosts(preservePages: preservePages && wasShowingPosts)
       if case .own = profile.relationship { await loadFriends() }
+      await refresh
     } catch is CancellationError {
       return
     } catch {

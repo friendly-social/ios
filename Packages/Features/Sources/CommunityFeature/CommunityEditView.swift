@@ -63,13 +63,16 @@ private extension CommunityEditView {
   }
 
   private func save() {
+    model.editor.resignFocus()
     model.requestSave()
   }
 
   @ViewBuilder
   private func editorContentView() -> some View {
     VStack(spacing: Constants.spacing) {
-      if let error = model.error {
+      if model.needsPrivateRecipient {
+        Text(.editPrivateNeedsRecipient).font(.callout).padding(.horizontal)
+      } else if let error = model.error {
         Text(error).font(.callout).foregroundStyle(Constants.error).padding(.horizontal)
       }
       CommunityEditorView(viewModel: model.editor)

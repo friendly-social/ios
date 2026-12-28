@@ -41,9 +41,7 @@ private extension CommunityFeedPreparationService {
   private func preparePost(_ post: CommunityPost) async -> CommunityFeedPost {
     let document: MarkdownDocument?
     if let source = post.text {
-      let mentions: [String: String] = post.rich?.entities.mapValues { entity in
-        switch entity { case let .mention(owner): owner.nickname }
-      } ?? [:]
+      let mentions = post.rich?.entities.mentionNames ?? [:]
       document = if mentions.isEmpty {
         await prepareDocument(source)
       } else {

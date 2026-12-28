@@ -1,5 +1,6 @@
 import ActivityService
 import CommunityDraftService
+import CommunityPostListFeature
 import CommunityProfileService
 import CommunityService
 import Dependencies
@@ -12,14 +13,25 @@ public final class CommunityViewModel {
   enum DraftState { case unknown, empty, available }
   private(set) var draftState: DraftState = .unknown
   @ObservationIgnored @Dependency(CommunityDraftService.self) private var draftService
+  private var readState: PostReadState?
+  private let pagination: PostPagination
   private(set) var feedPosts: [CommunityFeedPost] = []
-  public var posts: [CommunityPost] { feedPosts.map(\.post) }
+
+  public var posts: [CommunityPost] { feedPosts.map { displayedPost($0.post) } }
+  package var hasMoreThanOnePage: Bool { pagination.hasMoreThanOnePage }
+
+  func displayedPost(_ post: CommunityPost) -> CommunityPost {
+    readState?.applyingReads(to: post) ?? post
+  }
+
   @ObservationIgnored @Dependency(CommunityFeedPreparationService.self) private var feedPreparation
   private(set) var hasNewActivity = false
   @ObservationIgnored @Dependency(ActivityService.self) private var activityService
-  public private(set) var isLoading = false
-  public private(set) var nextID: String?
-  public private(set) var error: LocalizedStringResource?
+  public var isLoading: Bool { pagination.isLoading }
+  public var nextID: String? { pagination.nextID }
+  public var error: LocalizedStringResource? {
+    pagination.failedPage == nil ? nil : .feedLoadError
+  }
   public var notice: LocalizedStringResource?
   var destination: Destination?
   public var composerTitle: LocalizedStringResource { destination?.composer?.title ?? .composerTitle }
@@ -28,7 +40,7 @@ public final class CommunityViewModel {
   private var loadCurrentUser: (() async throws -> CommunityPost.Owner?)?
   public private(set) var deletingID: Int64?
   public var mutationError: LocalizedStringResource?
-  private(set) var accountID: Int64?
+  package private(set) var accountID: Int64?
   @ObservationIgnored @Dependency(CommunityService.self) private var service
   @ObservationIgnored @Dependency(CommunityProfileService.self) private var profileService
   private var isCurrentSession: () -> Bool = { false }
@@ -38,13 +50,13 @@ public final class CommunityViewModel {
   private var loadMoreTask: Task<Void, Never>?
   private var pendingPosts: [CommunityPost] = []
   private var publishedDrafts: Set<String> = []
-  private var generation = 0
 
   public func avatarURL(_ avatar: CommunityPost.Owner.Avatar) -> URL {
     profileService.avatarURL(avatar)
   }
 
-  public init(onUnauthorized: @escaping () -> Void) {
+  public init(profile: ProfileSelection? = nil, onUnauthorized: @escaping () -> Void) {
+    pagination = PostPagination(profile: profile)
     self.onUnauthorized = onUnauthorized
   }
 
@@ -59,6 +71,7 @@ public final class CommunityViewModel {
     let profile = profileService
     let isCurrent: @Sendable () -> Bool = { profile.isCurrentSession(session) }
     hasNewActivity = false
+    readState = PostReadState(accountID: session.accountID, sessionID: session.sessionID)
     accountID = session.accountID
     currentUser = profile.cachedOwner(session)
     loadCurrentUser = { try await profile.loadOwner(session) }
@@ -80,12 +93,13 @@ public final class CommunityViewModel {
     destination = .activity
   }
 
-  func openDetails(_ item: CommunityFeedPost, focusReply: Bool = false) {
+  func openDetails(_ item: CommunityFeedPost, focusReply: Bool = false, video: URL? = nil) {
     guard navigationDestination == nil else { return }
     destination = .post(PostDetailRoute(
       descriptor: item.post.descriptor,
       model: makeDetails(for: item),
-      focusReplyOnAppear: focusReply
+      focusReplyOnAppear: focusReply,
+      video: video
     ))
   }
 
@@ -147,7 +161,8 @@ public final class CommunityViewModel {
     withDependencies(from: self) {
       let model = CommunityComposerViewModel(
         replyTo: post.descriptor, onUnauthorized: onUnauthorized,
-        onPublished: { [weak self] in await self?.didPublish($0, text: $1, warning: $2) })
+        onPublished: { [weak self] in await self?.didPublish($0, submission: $1, warning: $2) }
+      )
       if model.start() { destination = .compose(model) }
     }
   }
@@ -160,7 +175,8 @@ public final class CommunityViewModel {
         suppressDraft: { [weak self] in self?.publishedDrafts.contains($0) == true },
         didSaveDraft: { [weak self] in self?.publishedDrafts.remove($0) },
         onUnauthorized: onUnauthorized,
-        onPublished: { [weak self] in await self?.didPublish($0, text: $1, warning: $2) })
+        onPublished: { [weak self] in await self?.didPublish($0, submission: $1, warning: $2) }
+      )
       if model.start() { destination = .compose(model) }
     }
   }
@@ -248,6 +264,10 @@ public final class CommunityViewModel {
     }
   }
 
+  func retryPage() async {
+    await load(more: pagination.failedPage == .next)
+  }
+
   public func loadMoreButtonTapped() {
     guard loadMoreTask == nil else { return }
     loadMoreTask = Task {
@@ -258,34 +278,34 @@ public final class CommunityViewModel {
 
   public func load(more: Bool = false) async {
     guard isCurrentSession(), !Task.isCancelled else { return }
-    if more && (isLoading || nextID == nil) { return }
-    generation += 1
-    let request = generation
-    isLoading = true
-    error = nil
-    defer { if generation == request { isLoading = false } }
+    let started = ContinuousClock.Instant.now
+    let previous = feedPosts
+    let preparation = feedPreparation
     do {
-      let page = try await service.list(more ? nextID : nil)
-      guard generation == request, isCurrentSession(), !Task.isCancelled else { return }
-      let received = Set(page.data.map(\.id))
-      let remainingPending = pendingPosts.filter { !received.contains($0.id) }
-      let candidates = more ? posts + page.data : remainingPending + page.data
-      let visible = visiblePosts(in: candidates, page: page.data)
-      let prepared = try await feedPreparation.prepare(visible, reusing: feedPosts)
-      guard generation == request, isCurrentSession(), !Task.isCancelled else { return }
-      pendingPosts = remainingPending
-      feedPosts = prepared
-      nextID = page.nextId
+      let result = try await pagination.load(
+        more ? .next : .first,
+        current: more ? previous.map(\.post) : [],
+        pending: pendingPosts
+      ) { posts in
+        try await preparation.prepare(posts, reusing: previous)
+      }
+      guard let result, isCurrentSession(), !Task.isCancelled else { return }
+      pendingPosts = result.pending
+      feedPosts = result.rows
+      if !more { readState?.refreshed(since: started) }
     } catch CommunityError.unauthorized {
-      guard generation == request, isCurrentSession() else { return }
-      onUnauthorized()
+      if isCurrentSession(), !Task.isCancelled { onUnauthorized() }
     } catch {
-      guard generation == request, isCurrentSession(), !Task.isCancelled else { return }
-      self.error = .feedLoadError
+      // The failed page is retained by pagination for the retry action.
+      return
     }
   }
 
-  public func didPublish(_ descriptor: PostDescriptor, text: String, warning: LocalizedStringResource?) async {
+  func didPublish(
+    _ descriptor: PostDescriptor,
+    submission: CommunityPostSubmission,
+    warning: LocalizedStringResource?
+  ) async {
     guard isCurrentSession() else { return }
     if replyTarget != nil {
       replyTarget = nil
@@ -296,11 +316,16 @@ public final class CommunityViewModel {
       return
     }
     let post = CommunityPost.awaitingDetails(.init(
-      descriptor: descriptor, text: text, owner: currentUser, date: .now))
+      descriptor: descriptor,
+      rich: submission.rich,
+      isPrivate: submission.isPrivate,
+      owner: currentUser,
+      date: .now
+    ))
     let prepared = await feedPreparation.prepare(post)
     guard isCurrentSession() else { return }
     invalidateLoad()
-    if warning != nil { publishedDrafts.insert(text) }
+    if warning != nil { publishedDrafts.insert(submission.rich.markdown) }
     draftState = .empty
     pendingPosts.insert(post, at: 0)
     feedPosts.removeAll { $0.id == post.id }
@@ -316,8 +341,7 @@ public final class CommunityViewModel {
     deleteTask?.cancel()
     loadMoreTask?.cancel()
     destination?.composer?.stop()
-    generation += 1
-    isLoading = false
+    pagination.invalidate()
   }
 }
 
@@ -332,14 +356,17 @@ extension CommunityViewModel {
 
   struct PostDetailRoute: Hashable {
     let model: CommunityPostDetailViewModel
+    let video: URL?
     let focusReplyOnAppear: Bool
     private let descriptor: PostDescriptor
 
     init(
       descriptor: PostDescriptor,
       model: CommunityPostDetailViewModel,
-      focusReplyOnAppear: Bool
+      focusReplyOnAppear: Bool,
+      video: URL?
     ) {
+      self.video = video
       self.model = model
       self.descriptor = descriptor
       self.focusReplyOnAppear = focusReplyOnAppear
@@ -400,25 +427,8 @@ extension CommunityViewModel.Destination {
 }
 
 private extension CommunityViewModel {
-  private func visiblePosts(
-    in candidates: [CommunityPost], page: [CommunityPost]
-  ) -> [CommunityPost] {
-    let deletedIDs = Set(
-      page.compactMap { post -> Int64? in
-        if case .deleted = post { return post.id }
-        return nil
-      })
-    var seen: Set<Int64> = []
-    return candidates.filter {
-      if case .deleted = $0 { return false }
-      return !deletedIDs.contains($0.id) && seen.insert($0.id).inserted
-    }
-  }
-
   private func invalidateLoad() {
     refreshTask?.cancel()
-    generation += 1
-    isLoading = false
-    error = nil
+    pagination.invalidate()
   }
 }

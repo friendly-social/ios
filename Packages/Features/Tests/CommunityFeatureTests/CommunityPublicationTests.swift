@@ -144,7 +144,11 @@ struct CommunityPublicationTests {
     var service = self.service { _ in descriptor }
     service.list = { _ in throw CommunityError.unavailable }
     let feed = makeFeedModel(feedPreparation: .fixture, service: service, drafts: draft.client)
-    await feed.didPublish(descriptor, text: "Опубликовано", warning: "Не удалось удалить черновик")
+    await feed.didPublish(
+      descriptor,
+      submission: .init(rich: .init(markdown: "Опубликовано")),
+      warning: "Не удалось удалить черновик"
+    )
     feed.stop()
     await feed.load()
     #expect(feed.posts.map(\.id) == [42])
@@ -176,7 +180,7 @@ struct CommunityPublicationTests {
 private extension CommunityPublicationTests {
   private func service(_ publish: @escaping @Sendable (String) async throws -> PostDescriptor) -> CommunityService {
     var service = CommunityService()
-    service.publish = publish
+    service.publish = { try await publish($0.rich.markdown) }
     service.list = { _ in CommunityPage(data: [], nextId: nil) }
     return service
   }
@@ -228,7 +232,10 @@ struct CommunityLiveTests {
       #expect((rich["entities"] as? [String: Any])?.isEmpty == true)
       return (try communityPostJSON(markdown: "**Привет**"), try makeHTTPResponse(for: request, statusCode: 200))
     }
-    let result = try await client.publish("**Привет**", credentials: .init(accountID: 7, token: "test-token"))
+    let result = try await client.publish(
+      .init(markdown: "**Привет**"),
+      credentials: .init(accountID: 7, token: "test-token")
+    )
     #expect(result == PostDescriptor(id: 42, accessHash: "hash"))
   }
 
@@ -252,7 +259,10 @@ struct CommunityLiveTests {
     }
     let expected: CommunityError = status == 401 ? .unauthorized : status == 400 ? .rejected(400) : .outcomeUnknown
     await #expect(throws: expected) {
-      try await client.publish("Текст", credentials: .init(accountID: 7, token: "test-token"))
+      try await client.publish(
+        .init(markdown: "Текст"),
+        credentials: .init(accountID: 7, token: "test-token")
+      )
     }
   }
 

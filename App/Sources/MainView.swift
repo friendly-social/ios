@@ -1,12 +1,14 @@
+import AudioPlayerFeature
 import CommunityRootFeature
 import FeedFeature
+import FriendlyUIKit
 import NotificationDetailsApi
 import ProfileFeature
 import SwiftUI
 
 struct MainView<NotificationContent: View>: View {
   @State private var viewModel: MainViewModel
-  @State private var hidesCommunityTabBar = false
+  @State private var tabsHidingBar: Set<MainViewModel.Tab> = []
   @Binding private var route: AppViewModel.MainRoute?
   @Binding private var destination: AppViewModel.Destination?
   private let onOpenNotification: (NotificationSelection) -> Void
@@ -30,16 +32,18 @@ struct MainView<NotificationContent: View>: View {
   var body: some View {
     TabView(selection: $viewModel.selectedItem) {
       Tab(.communityTab, systemImage: Constants.community, value: .community) {
-        communityView()
+        tabNavigation(for: .community) { communityView() }
       }
       Tab(.mainFeed, systemImage: Constants.feed, value: .feed) {
-        NavigationStack { FeedView() }
+        tabNavigation(for: .feed) { FeedView() }
       }
       Tab(.mainProfile, systemImage: Constants.profile, value: .profile) {
-        profileView()
+        tabNavigation(for: .profile) { profileView() }
       }
     }
-    .animation(.default, value: hidesCommunityTabBar)
+    .markdownAudioAccessory(tabBarHidden: tabsHidingBar.contains(viewModel.selectedItem))
+    .communityEditorSheet(viewModel.communityModel)
+    .animation(.default, value: tabsHidingBar.contains(viewModel.selectedItem))
     .onChange(of: route, initial: true) {
       guard let route else { return }
       viewModel.open(route, onOpenNotification: onOpenNotification)
@@ -50,22 +54,29 @@ struct MainView<NotificationContent: View>: View {
 
 private extension MainView {
   private func communityView() -> some View {
-    NavigationStack {
-      CommunityRootView(
-        model: viewModel.communityModel,
-        hidesTabBar: $hidesCommunityTabBar
-      )
+    CommunityRootView(model: viewModel.communityModel)
       .navigationDestination(item: $destination) { destination in
         notificationContent(destination)
       }
-    }
   }
 
   private func profileView() -> some View {
-    NavigationStack {
-      let profile = ProfileView.SelfProfile(routeToSignUp: viewModel.routeToSignUp)
-      ProfileView(mode: .selfProfile(profile))
-    }
+    ProfileView(mode: .selfProfile(.init(routeToSignUp: viewModel.routeToSignUp)))
+  }
+
+  private func tabNavigation<Content: View>(
+    for tab: MainViewModel.Tab,
+    @ViewBuilder content: () -> Content
+  ) -> some View {
+    NavigationStack(root: content)
+      .toolbarVisibility(tabsHidingBar.contains(tab) ? .hidden : .automatic, for: .tabBar)
+      .onTabBarHiddenChange { hidden in
+        if hidden {
+          tabsHidingBar.insert(tab)
+        } else {
+          tabsHidingBar.remove(tab)
+        }
+      }
   }
 }
 

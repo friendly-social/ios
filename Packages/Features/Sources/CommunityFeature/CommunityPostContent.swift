@@ -3,13 +3,14 @@ import CommunityMarkdownService
 import CommunityService
 import Foundation
 import SwiftUI
+import VideoPlayerFeature
 
 struct CommunityPostContent: View {
   let content: CommunityFeedPost.Content
   let expandsInPlace: Bool
   let viewerID: Int64?
   let openMention: ((CommunityPost.Owner) -> Void)?
-  let openDetails: () -> Void
+  let openDetails: (URL?) -> Void
   @State private var isExpanded = false
 
   var body: some View {
@@ -46,6 +47,7 @@ private extension CommunityPostContent {
     MarkdownPreview(
       document: document,
       allowsImageViewing: true,
+      photoDocument: content.document,
       highlightsMention: { content.highlightsMention($0, viewerID: viewerID) },
       onMentionTapped: openMention.map { open in
         { id in
@@ -53,6 +55,7 @@ private extension CommunityPostContent {
         }
       }
     )
+    .environment(\.openMarkdownVideoPost) { openDetails($0) }
   }
 
   @ViewBuilder
@@ -67,7 +70,7 @@ private extension CommunityPostContent {
 
   private func readMoreAction() -> some View {
     Button(.postReadAll) {
-      if expandsInPlace { isExpanded = true } else { openDetails() }
+      if expandsInPlace { isExpanded = true } else { openDetails(nil) }
     }
       .font(.subheadline)
       .foregroundStyle(Constants.secondary)

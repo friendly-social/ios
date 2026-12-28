@@ -24,8 +24,11 @@ public struct ProfileFriendsView: View {
           .foregroundStyle(.secondary).padding()
       } else {
         FriendsListView(
-          friends: model.friends, nickname: { $0.nickname.string }, avatarURL: { $0.avatarURL },
-          onSelect: model.showProfile)
+          friends: model.friends,
+          nickname: { $0.nickname.displayName(isFrozen: $0.isFrozen) },
+          avatarURL: { $0.avatarURL },
+          onSelect: model.showProfile
+        )
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)

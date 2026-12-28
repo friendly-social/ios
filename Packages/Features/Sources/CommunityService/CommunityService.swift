@@ -1,10 +1,15 @@
 import DependenciesMacros
 import Foundation
+import Models
 
 @DependencyClient
 public struct CommunityService: Sendable {
-  public var publish: @Sendable (String) async throws -> PostDescriptor
+  public var publish: @Sendable (_ post: CommunityPostSubmission) async throws -> PostDescriptor
   public var list: @Sendable (String?) async throws -> CommunityPage
+  public var authorPosts: @Sendable (
+    _ profile: ProfileSelection,
+    _ cursor: String?
+  ) async throws -> CommunityPage
   public var edit: @Sendable (
     _ id: Int64,
     _ rich: CommunityRichText
@@ -12,7 +17,10 @@ public struct CommunityService: Sendable {
     throw CommunityError.unavailable
   }
   public var delete: @Sendable (Int64) async throws -> Void = { _ in throw CommunityError.unavailable }
-  public var reply: @Sendable (PostDescriptor, String) async throws -> PostDescriptor = { _, _ in throw CommunityError.unavailable }
+  public var reply: @Sendable (
+    _ parent: CommunityReplyTarget,
+    _ rich: CommunityRichText
+  ) async throws -> PostDescriptor = { _, _ in throw CommunityError.unavailable }
   public var details: @Sendable (PostDescriptor) async throws -> CommunityPostDetails = { _ in throw CommunityError.unavailable }
   public var markRead: @Sendable (PostDescriptor) async throws -> Void = { _ in throw CommunityError.unavailable }
   public var replies: @Sendable (PostDescriptor, String) async throws -> CommunityReplyPage = { _, _ in throw CommunityError.unavailable }

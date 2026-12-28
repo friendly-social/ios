@@ -8,6 +8,78 @@ import Foundation
 import Testing
 
 struct CommunityFeedRedesignTests {
+  @MainActor @Test func authorPagesUseTheirOwnCursorAndKeepEarlierRowsOnFailure() async {
+    var service = CommunityService()
+    service.authorPosts = { selection, cursor in
+      #expect(selection == .current)
+      guard cursor != "missing" else { throw CommunityError.rejected(404) }
+      let id: Int64 = cursor == nil ? 1 : 2
+      let item = CommunityPost.awaitingDetails(.init(
+        descriptor: .init(id: id, accessHash: "author"), text: "Post \(id)"))
+      return .init(data: [item], nextId: cursor == nil ? "second" : "missing")
+    }
+    let model = makeFeedModel(
+      service: service, drafts: .init(load: { nil }, save: { _ in }, remove: {}),
+      profileSelection: .current
+    )
+    await model.load()
+    await model.load(more: true)
+    #expect(model.hasMoreThanOnePage)
+    await model.load(more: true)
+    #expect(model.error != nil)
+    #expect(model.posts.map(\.id) == [1, 2])
+    #expect(model.nextID == "missing")
+  }
+
+  @Test func authorPageUsesProfileIdentityAndServerCursor() async throws {
+    let client = makeCommunityApi { request in
+      #expect(request.url?.path == "/community/from/17/user-hash/older")
+      #expect(request.value(forHTTPHeaderField: "X-User-Id") == "7")
+      let post = communityPostPayload(id: 3, markdown: "Private", edited: false)
+        .merging(["private": true, "newUnreadId": 45]) { _, value in value }
+      let data = try JSONSerialization.data(withJSONObject: ["data": [post], "nextId": "3"])
+      return (data, try makeHTTPResponse(for: request, statusCode: 200))
+    }
+    let page = try await client.authorPosts(
+      id: 17,
+      accessHash: "user-hash",
+      cursor: "older",
+      credentials: .init(accountID: 7, token: "test")
+    )
+    #expect(page.nextId == "3")
+    #expect(page.data.first?.isPrivate == true && page.data.first?.newUnreadID == 45)
+  }
+
+  @MainActor @Test func successfulDiscussionReadClearsOnlyItsFeedMarker() async throws {
+    var unread = CommunityPost.published(.init(
+      descriptor: .init(id: 1, accessHash: "post"),
+      text: "Hello",
+      owner: .init(id: 8, accessHash: "user", nickname: "Kai"),
+      date: .now,
+      edited: false,
+      newUnreadID: 9
+    ))
+    let item = unread
+    var service = makeService(list: { _ in .init(data: [item], nextId: nil) })
+    service.details = { _ in
+      .init(post: item, upstream: [], replies: .init(data: [], nextId: nil))
+    }
+    service.markRead = { _ in }
+    let drafts = CommunityDrafts(load: { nil }, save: { _ in }, remove: {})
+    let model = makeFeedModel(service: service, drafts: drafts)
+    let otherList = makeFeedModel(service: service, drafts: drafts)
+    await otherList.load()
+    await model.load()
+    let detail = model.makeDetails(for: try #require(model.feedPosts.first))
+    #expect(detail.start())
+    await detail.load()
+    unread.newUnreadID = nil
+    #expect(model.posts == [unread])
+    #expect(otherList.posts == [unread])
+    await otherList.load()
+    #expect(otherList.posts == [item])
+  }
+
   @MainActor @Test func feedUsesInjectedPreparation() async {
     let post = CommunityPost.awaitingDetails(.init(
       descriptor: .init(id: 1, accessHash: "post"), text: "Injected"))
@@ -76,7 +148,11 @@ struct CommunityFeedRedesignTests {
     #expect(model.feedPosts.count == 2)
     #expect(model.feedPosts[0].content === content)
     #expect(model.feedPosts[1].content.excerpt != nil)
-    await model.didPublish(.init(id: 3, accessHash: "third"), text: "Published", warning: nil)
+    await model.didPublish(
+      .init(id: 3, accessHash: "third"),
+      submission: .init(rich: .init(markdown: "Published")),
+      warning: nil
+    )
     model.stop()
     #expect(model.feedPosts.first?.content.source == "Published")
     #expect(model.feedPosts.first?.content.excerpt != nil)
@@ -153,7 +229,11 @@ struct CommunityFeedRedesignTests {
       let post = communityPostPayload(id: 2, accessHash: "reply", markdown: "**Reply**")
       return (try JSONSerialization.data(withJSONObject: post), try makeHTTPResponse(for: request, statusCode: 200))
     }
-    let result = try await client.publish("**Reply**", replyTo: .init(id: 1, accessHash: "parent"), credentials: .init(accountID: 7, token: "test"))
+    let result = try await client.publish(
+      .init(markdown: "**Reply**"),
+      replyTo: .init(post: .init(id: 1, accessHash: "parent"), continueThread: false),
+      credentials: .init(accountID: 7, token: "test")
+    )
     #expect(result == .init(id: 2, accessHash: "reply"))
   }
 
@@ -165,7 +245,7 @@ struct CommunityFeedRedesignTests {
     var service = makeService(list: { _ in .init(data: [parent], nextId: nil) })
     service.publish = { _ in Issue.record("Root publication must not be used"); throw CommunityError.unavailable }
     service.reply = { descriptor, text in
-      await submission.record(descriptor: descriptor, text: text)
+      await submission.record(descriptor: descriptor.post, text: text.markdown)
       return .init(id: 2, accessHash: "reply")
     }
     let model = makeFeedModel(feedPreparation: .fixture, service: service, drafts: .init(load: { .init(content: rootDraft) }, save: { rootDraft = $0.content }, remove: { rootDraft = "" }), replyDrafts: { descriptor in
