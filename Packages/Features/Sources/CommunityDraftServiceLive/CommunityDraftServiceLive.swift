@@ -27,19 +27,12 @@ struct CommunityDraftServiceLive: Sendable {
     _ parent: PostDescriptor, _ accountID: Int64, _ sessionID: String,
     _ isCurrentSession: @escaping @Sendable () -> Bool
   ) -> CommunityDrafts {
-    let store = replyStore(parent)
-    var handle = drafts(store: store, accountID: accountID, sessionID: sessionID, isCurrentSession: isCurrentSession)
-    handle.load = {
-      guard isCurrentSession() else { throw CancellationError() }
-      guard let stored = try await store.loadReply(accountID: accountID, sessionID: sessionID) else { return nil }
-      let content: String
-      switch stored.content {
-      case let .plainText(text): content = MarkdownLiteral.encode(text)
-      case let .markdown(source): content = source
-      }
-      return .init(content: content, cursor: stored.cursor)
-    }
-    return handle
+    drafts(
+      store: replyStore(parent),
+      accountID: accountID,
+      sessionID: sessionID,
+      isCurrentSession: isCurrentSession
+    )
   }
 
   func revokePostDrafts(_ accountID: Int64, _ sessionID: String) async throws {
@@ -55,7 +48,7 @@ struct CommunityDraftServiceLive: Sendable {
             guard (run.inlinePresentationIntent ?? []).isEmpty else { return false }
             guard let link = run.link else { return true }
             let label = String(rendered[run.range].characters)
-            return link == URL(string: label) || link == URL(string: "http://" + label)
+            return MarkdownCodec.isPlainTextLink(link, label: label)
           })
     else { return .markdown(source) }
     return .plainText(String(rendered.characters))
@@ -81,7 +74,10 @@ private extension CommunityDraftServiceLive {
   }
 
   private func replyStore(_ parent: PostDescriptor) -> CommunityDraftStore {
-    CommunityDraftStore(directory: directory.appending(path: "Replies", directoryHint: .isDirectory)
-      .appending(component: String(parent.id)))
+    let replies = directory.appending(path: "Replies", directoryHint: .isDirectory)
+    return CommunityDraftStore(
+      directory: replies.appending(component: String(parent.id)),
+      readsLegacyReplies: true
+    )
   }
 }

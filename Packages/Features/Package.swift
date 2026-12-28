@@ -495,12 +495,14 @@ let package = Package(
         "CommunityService",
       ]
     ),
+    .target(name: "CommunityRichTextCoding", dependencies: ["CommunityService"]),
     .target(
       name: "CommunityApiLive",
       dependencies: [
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Networking", package: "Infrastructure"),
         "CommunityApi",
+        "CommunityRichTextCoding",
         "CommunityService",
       ]
     ),
@@ -548,6 +550,7 @@ let package = Package(
         "CommunityProfileService",
         "CommunityService",
         "FilesApi",
+        "FriendsApi",
         "ProfileApi",
       ]
     ),

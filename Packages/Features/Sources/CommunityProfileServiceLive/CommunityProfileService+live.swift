@@ -8,6 +8,7 @@ extension CommunityProfileService {
       currentSession: { live.currentSession() },
       isCurrentSession: { live.isCurrentSession($0) },
       cachedOwner: { live.cachedOwner($0) },
+      mentionCandidates: { try await live.mentionCandidates($0) },
       loadOwner: { try await live.loadOwner($0) },
       avatarURL: { live.avatarURL($0) },
       clearSession: { live.clearSession() }
