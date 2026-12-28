@@ -1,9 +1,32 @@
-import CommunityMarkdownService
+@testable import CommunityMarkdownService
 import CustomDump
 import Foundation
 import Testing
 
 struct MarkdownDocumentTextTests {
+  @Test func photoOccurrencesKeepTheirOrderAndIdentityInPreviews() throws {
+    let source = """
+    ![first](https://example.com/a.jpg)
+
+    > ![second](https://example.com/b.jpg)
+
+    - ![again](https://example.com/a.jpg)
+
+    | Photo |
+    | --- |
+    | ![fourth](https://example.com/c.jpg) |
+    """
+    let document = try MarkdownDocument(source: source)
+    let photos = document.photos
+    #expect(photos.map(\.alt) == ["first", "second", "again", "fourth"])
+    #expect(Set(photos.map(\.id)).count == 4)
+    let excerpt = MarkdownExcerpt(document: document)
+    #expect(excerpt.isTruncated)
+    #expect(excerpt.document.photos.map(\.id) == photos.prefix(1).map(\.id))
+    let translated = try document.replacingTextSegments(with: document.textSegments)
+    #expect(translated.photos.map(\.id) == photos.map(\.id))
+  }
+
   @Test func exposesPreparedAttributedTextWithoutSplittingInlineFormatting() throws {
     let document = try MarkdownDocument(source: "I **used to work** here, but I *don't work here anymore*. Run `git status`.")
     let text = try #require(document.textSegments.first)

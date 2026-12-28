@@ -80,6 +80,10 @@ private extension PhotoMarkdownCodec {
     for inline in inlines {
       switch inline.kind {
       case let .text(text): result.append(editable(text))
+      case let .media(media):
+        var label = AttributedString(media.label)
+        label.link = media.url
+        result.append(editable(label))
       case let .mention(name, _): result.append(NSAttributedString(string: String(name.characters)))
       case let .image(url, alt, _, _):
         let original = images.next()

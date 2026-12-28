@@ -1,5 +1,5 @@
 import Foundation
-import SwiftUI
+import UIKit
 
 extension ProfileViewModel {
   enum Destination: Hashable, Identifiable {
@@ -14,8 +14,7 @@ extension ProfileViewModel {
 
   struct Photo: Hashable {
     let id: URL
-    let image: Image
-    let imageSize: CGSize?
+    let image: UIImage
     let sourceFrame: CGRect
 
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
@@ -62,15 +61,13 @@ extension ProfileViewModel {
   }
 
   func showAvatar(
-    _ image: Image,
-    imageSize: CGSize?,
+    _ image: UIImage,
     sourceFrame: CGRect
   ) {
     guard case let .success(profile) = state, let url = profile.info.avatarUrl else { return }
     destination = .photo(.init(
       id: url,
       image: image,
-      imageSize: imageSize,
       sourceFrame: sourceFrame
     ))
   }

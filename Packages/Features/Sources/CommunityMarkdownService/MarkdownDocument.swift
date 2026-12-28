@@ -6,6 +6,13 @@ public struct MarkdownDocument: Sendable {
   public struct Block: Identifiable, Sendable {
     public let id: String
     public let kind: Kind
+    package let originalCode: String?
+
+    init(id: String, kind: Kind, originalCode: String? = nil) {
+      self.id = id
+      self.kind = kind
+      self.originalCode = originalCode
+    }
 
     public indirect enum Kind: Sendable {
       case paragraph([Inline])
@@ -22,9 +29,22 @@ public struct MarkdownDocument: Sendable {
   public struct Inline: Identifiable, Sendable {
     public let id: Int
     public let kind: Kind
+    package let photo: Photo?
+
+    init(id: Int, kind: Kind) {
+      self.id = id
+      self.kind = kind
+      if case let .image(url?, alt, _, _) = kind {
+        photo = Photo(url: url, alt: alt)
+      } else {
+        photo = nil
+      }
+    }
+
     public enum Kind: Sendable {
       case text(AttributedString)
       case mention(AttributedString, entityID: String)
+      case media(MarkdownMedia)
       case image(url: URL?, alt: String, width: Double? = nil, height: Double? = nil)
     }
   }
@@ -85,7 +105,12 @@ private extension MarkdownDocument {
       let kind: Block.Kind
       switch child {
       case let paragraph as Paragraph:
-        kind = .paragraph(inlines(in: paragraph, mentions: mentions))
+        let content = inlines(in: paragraph, mentions: mentions)
+        if let media = MarkdownMedia.youtube(in: content) {
+          kind = .paragraph([Inline(id: 0, kind: .media(media))])
+        } else {
+          kind = .paragraph(content)
+        }
       case let heading as Heading:
         kind = .heading(level: heading.level, content: inlines(in: heading, mentions: mentions))
       case let quote as BlockQuote:
@@ -103,6 +128,8 @@ private extension MarkdownDocument {
       case let html as HTMLBlock:
         if let content = mentionBlock(html.rawHTML, mentions: mentions) {
           kind = .paragraph(content)
+        } else if let media = MarkdownMedia.html(html.rawHTML) {
+          kind = .paragraph([Inline(id: 0, kind: .media(media))])
         } else if let image = HTMLImageParser.parse(html.rawHTML) {
           kind = .paragraph([Inline(id: 0, kind: image)])
         } else {
@@ -165,6 +192,7 @@ private struct MarkdownInlineBuilder {
   typealias Inline = MarkdownDocument.Inline
   let mentions: [String: String]
   private var result: [Inline] = []
+  private var mediaClosingTag: String?
   private var awaitsClosingTag = false
   private var pending = AttributedString()
 
@@ -244,6 +272,16 @@ private extension MarkdownInlineBuilder {
       pending.append(AttributedString("\n", attributes: attributes))
       return
     case let html as InlineHTML:
+      if html.rawHTML.lowercased() == mediaClosingTag {
+        mediaClosingTag = nil
+        return
+      }
+      if let media = MarkdownMedia.html(html.rawHTML) {
+        flush()
+        result.append(Inline(id: result.count, kind: .media(media)))
+        mediaClosingTag = media.kind == .audio ? "</audio>" : "</video>"
+        return
+      }
       if awaitsClosingTag, html.rawHTML == CommunityEntityReference.closingTag {
         awaitsClosingTag = false
         return

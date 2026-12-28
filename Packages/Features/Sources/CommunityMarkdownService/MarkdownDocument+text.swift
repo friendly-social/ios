@@ -54,6 +54,7 @@ private extension MarkdownDocument {
       switch inline.kind {
       case let .text(text): visit(String(text.characters), nil)
       case let .mention(name, entityID): visit(String(name.characters), entityID)
+      case let .media(media): visit(media.label, nil)
       case let .image(_, alt, _, _): visit(alt, nil)
       }
     }

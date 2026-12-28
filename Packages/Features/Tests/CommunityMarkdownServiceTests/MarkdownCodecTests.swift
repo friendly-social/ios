@@ -19,6 +19,36 @@ struct MarkdownCodecTests {
     #expect(codec.requiresSourceEditing(source))
   }
 
+  @Test(arguments: [MarkdownMedia.Attachment.audio, .video])
+  func attachedMediaRoundTripsThroughWebMarkup(_ attachment: MarkdownMedia.Attachment) throws {
+    let address = "https://example.com/media?a=1&b=2"
+    let source = try #require(attachment.markdown(for: address))
+    let document = try MarkdownDocument(source: source)
+    guard case let .paragraph(inlines) = document.blocks.first?.kind,
+          case let .media(media) = inlines.first?.kind else {
+      Issue.record("Expected a media block")
+      return
+    }
+    #expect(media.url.absoluteString == address)
+    #expect(media.kind == (attachment == .audio ? .audio : .video))
+    #expect(attachment.markdown(for: "file:///tmp/media") == nil)
+    #expect(
+      MarkdownExcerpt(document: try MarkdownDocument(source: source + "\n\n" + source))
+        .isTruncated)
+  }
+
+  @Test func standaloneYouTubeLinkBecomesMedia() throws {
+    let url = "https://youtu.be/dQw4w9WgXcQ"
+    let document = try MarkdownDocument(source: url)
+    guard case let .paragraph(inlines) = document.blocks.first?.kind,
+          case let .media(media) = inlines.first?.kind else {
+      Issue.record("Expected a YouTube preview")
+      return
+    }
+    #expect(media.kind == .youtube("dQw4w9WgXcQ"))
+    #expect(try MarkdownDocument(source: "Watch " + url).plainText == "Watch " + url)
+  }
+
   @Test func unsafeLinksAreRejected() {
     #expect(!MarkdownCodec.isAllowedLink(URL(string: "javascript:alert(1)")!))
     #expect(!MarkdownCodec.isAllowedLink(URL(string: "file:///tmp/a")!))

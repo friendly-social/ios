@@ -7,7 +7,8 @@ struct MarkdownInlineContent: Identifiable {
 
   enum Kind {
     case text([MarkdownDocument.Inline.Kind])
-    case image(url: URL?, alt: String, width: Double?, height: Double?)
+    case media(MarkdownMedia)
+    case image(MarkdownDocument.Photo?, alt: String, width: Double?, height: Double?)
 
     var isImage: Bool {
       if case .image = self { return true }
@@ -19,14 +20,18 @@ struct MarkdownInlineContent: Identifiable {
     var result: [Self] = []
     var pending: [MarkdownDocument.Inline.Kind] = []
     var textStart: Int?
+    func appendMedia(_ kind: Kind, id: Int) {
+      if let textStart { result.append(.init(id: textStart, kind: .text(pending))) }
+      pending.removeAll(keepingCapacity: true)
+      textStart = nil
+      result.append(.init(id: id, kind: kind))
+    }
     for (index, inline) in content.enumerated() {
       switch inline.kind {
-      case let .image(url, alt, width, height):
-        if let textStart { result.append(.init(id: textStart, kind: .text(pending))) }
-        pending.removeAll(keepingCapacity: true)
-        textStart = nil
-        let image = Kind.image(url: url, alt: alt, width: width, height: height)
-        result.append(.init(id: inline.id, kind: image))
+      case let .image(_, alt, width, height):
+        appendMedia(.image(inline.photo, alt: alt, width: width, height: height), id: inline.id)
+      case let .media(media):
+        appendMedia(.media(media), id: inline.id)
       case let .text(value):
         let text = textWithoutImageSeparators(value, at: index, in: content)
         guard !text.characters.isEmpty else { continue }

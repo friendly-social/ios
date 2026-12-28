@@ -103,7 +103,6 @@ private extension ProfileView {
         image: photo.image,
         imageLabel: Text(.profileAvatar),
         sourceFrame: photo.sourceFrame,
-        imageSize: photo.imageSize,
         sourceCornerRadius: min(photo.sourceFrame.width, photo.sourceFrame.height) / 2
       )
     }

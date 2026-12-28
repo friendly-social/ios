@@ -537,11 +537,15 @@ let package = Package(
     .target(
       name: "CommunityMarkdownFeature",
       dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "ImageService", package: "Infrastructure"),
         .product(name: "NukeUI", package: "Nuke"),
+        "AudioPlayerFeature",
         "CommunityMarkdownService",
         "FriendlyUIKit",
         "PhotoViewerFeature",
+        "SyntaxHighlightingService",
+        "VideoPlayerFeature",
       ],
       resources: [
         .process("Resources"),

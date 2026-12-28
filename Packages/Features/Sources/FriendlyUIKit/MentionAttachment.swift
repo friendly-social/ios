@@ -38,6 +38,6 @@ public struct MentionAttachment {
 private enum Constants {
   static let inset: CGFloat = 0.5
   static let cornerRadius: CGFloat = 6
-  static let highlight = Color(red: 0.29, green: 0.33, blue: 0.72)
+  static let highlight = Color.accentColor
   static let neutral = Color(uiColor: .tertiarySystemFill)
 }

@@ -39,13 +39,12 @@ private extension ProfileContentView {
         size: Constants.avatarSize,
         openLabel: .profileOpenAvatar,
         isPresented: model.photoDestination != nil
-      ) { image, imageSize, sourceFrame in
+      ) { image, sourceFrame in
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
         withTransaction(transaction) {
           model.showAvatar(
             image,
-            imageSize: imageSize,
             sourceFrame: sourceFrame
           )
         }
