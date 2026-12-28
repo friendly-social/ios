@@ -90,7 +90,7 @@ import UIKit
   @Test func portraitPhotoIsBoundedByContainerAndMaximumHeight() throws {
     let image = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 400)).image { $0.fill(CGRect(x: 0, y: 0, width: 20, height: 400)) }
     let photo = PhotoAttachment(id: UUID(), preview: image)
-    let view = PhotoTextArea(usingTextLayoutManager: true)
+    let view = PhotoTextArea(frame: .zero, textContainer: nil)
     view.frame = CGRect(x: 0, y: 0, width: 200, height: 600)
     view.attributedText = NSAttributedString(attachment: photo)
     #expect(photo.image === image)

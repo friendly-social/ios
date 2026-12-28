@@ -9,7 +9,12 @@ struct PhotoFragment: Codable {
   private let runs: [Run]
   private var previews: [UUID: Data]?
 
-  @MainActor init(_ text: NSAttributedString) {
+  var containsMentions: Bool { runs.contains { $0.mentionUserID != nil } }
+
+  @MainActor init(
+    _ text: NSAttributedString,
+    mentionUserID: (String, String) -> Int64? = { _, _ in nil }
+  ) {
     version = Constants.version
     var previewValues: [UUID: Data] = [:]
     var values: [Run] = []
@@ -18,11 +23,20 @@ struct PhotoFragment: Codable {
       if let photo, photo.hasLoadedPreview, previewValues[photo.sourceID] == nil {
         previewValues[photo.sourceID] = photo.image.flatMap(PhotoImagePreview.bounded)?.pngData()
       }
+      let mention = attributes[.attachment] as? EditorMention
+      let block = attributes[.attachment] as? CodeAttachment
+      let media = attributes[.attachment] as? MediaAttachment
+      let value = block?.code ?? media?.markdown ?? mention?.label
+      let label = value ?? (text.string as NSString).substring(with: range)
+      let id = mention.flatMap { mentionUserID($0.id, label) }
       values.append(Run(
-        text: (text.string as NSString).substring(with: range),
+        text: label,
+        mentionUserID: id,
         format: EditorTextAttributes.formatBits(in: attributes),
         link: EditorLink.url(from: attributes[.link])?.absoluteString,
-        photo: photo.map(Photo.init)))
+        photo: photo.map(Photo.init),
+        codeLanguage: block?.language,
+        isMedia: media == nil ? nil : true))
     }
     runs = values
     previews = previewValues
@@ -41,7 +55,10 @@ struct PhotoFragment: Codable {
     return nil
   }
 
-  @MainActor func attributedText(maximumDecodedBytes: Int = Constants.maximumDecodedBytes) -> NSAttributedString? {
+  @MainActor func attributedText(
+    maximumDecodedBytes: Int = Constants.maximumDecodedBytes,
+    mention: (Int64) -> NSAttributedString? = { _ in nil }
+  ) -> NSAttributedString? {
     guard Constants.supportedVersions.contains(version) else { return nil }
     let sources = Set(runs.compactMap { $0.photo?.sourceID })
     let imageBudget = maximumDecodedBytes / max(1, sources.count)
@@ -50,12 +67,21 @@ struct PhotoFragment: Codable {
     let result = NSMutableAttributedString(string: "")
     var images: [UUID: (image: UIImage, loaded: Bool)] = [:]
     for run in runs {
-      if let metadata = run.photo {
+      if run.isMedia == true {
+        guard let block = MediaAttachment(markdown: run.text) else { return nil }
+        result.append(NSAttributedString(attachment: block))
+      } else if let language = run.codeLanguage {
+        guard !language.contains(where: { $0.isNewline }) else { return nil }
+        let block = CodeAttachment(code:run.text, language:language)
+        result.append(NSAttributedString(attachment:block))
+      } else if let metadata = run.photo {
         let preview = images[metadata.sourceID] ?? resolvedPreview(for: metadata, pixels: pixelLimit, bytes: imageBudget)
         images[metadata.sourceID] = preview
         guard run.text == Constants.attachment,
               let photo = metadata.attachment(image: preview.image, loaded: preview.loaded) else { return nil }
         result.append(NSAttributedString(attachment: photo))
+      } else if let id = run.mentionUserID, let attributed = mention(id) {
+        result.append(attributed)
       } else {
         var attributes = EditorTextAttributes.make(formatBits: run.format)
         attributes[.link] = EditorLink.url(from: run.link)
@@ -87,9 +113,12 @@ private extension PhotoFragment {
 
   private struct Run: Codable {
     let text: String
+    let mentionUserID: Int64?
     let format: Int
     let link: String?
     let photo: Photo?
+    let codeLanguage: String?
+    let isMedia: Bool?
   }
 
   private struct Photo: Codable {

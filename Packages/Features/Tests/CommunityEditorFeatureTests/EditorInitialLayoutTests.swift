@@ -90,7 +90,7 @@ private extension EditorInitialLayoutTests {
     }
     model.loadSource(model.markdown)
     model.restoreCursor(nil)
-    let view = PhotoTextArea(usingTextLayoutManager: true)
+    let view = PhotoTextArea(frame: .zero, textContainer: nil)
     view.autofocus = autofocus
     model.attach(view)
     window.addSubview(view)

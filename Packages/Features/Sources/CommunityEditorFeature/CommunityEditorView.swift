@@ -1,4 +1,5 @@
 import CommunityMarkdownFeature
+import CommunityMarkdownService
 import Foundation
 import PhotosUI
 import SwiftUI
@@ -6,17 +7,13 @@ import SwiftUI
 public struct CommunityEditorView: View {
   @Bindable private var viewModel: CommunityEditorViewModel
   private let autofocus: Bool
-  @State private var mode: Mode
+  private typealias Mode = CommunityEditorViewModel.Mode
+  private var mode: Mode { viewModel.mode }
   @Environment(\.openURL) private var openURL
   @State private var pickedPhotos: [PhotosPickerItem] = []
-  private enum Mode {
-    case editor, source
-  }
-
   public init(viewModel: CommunityEditorViewModel, autofocus: Bool = true) {
     self.viewModel = viewModel
     self.autofocus = autofocus
-    _mode = State(initialValue: viewModel.sourceOnly ? .source : .editor)
   }
 
   public var body: some View {
@@ -33,6 +30,15 @@ private extension CommunityEditorView {
         await viewModel.importPhotos(items)
         pickedPhotos = []
       }
+      .alert(.editorLink, isPresented: sourceLinkPresented) {
+        addressField($viewModel.linkAddress)
+        Button(.editorInsertBlock, action: viewModel.insertSourceLink)
+          .disabled(!viewModel.canSaveLink)
+        Button(.commonCancel, role: .cancel) {}
+      }
+      .alert(mediaTitle, isPresented: mediaPresented, presenting: viewModel.mediaPrompt) { prompt in
+        mediaActions(prompt)
+      }
       .alert(.editorPhotoImportError, isPresented: photoErrorPresented) {
         Button(.commonOk, role: .cancel, action: viewModel.dismissPhotoError)
       }
@@ -46,7 +52,9 @@ private extension CommunityEditorView {
   private func editorLifecycleView() -> some View {
     editorLayout()
       .safeAreaBar(edge: .bottom) {
-        if mode == .editor && !viewModel.sourceOnly { formattingBar() }
+        if mode == .source || !viewModel.sourceOnly {
+          formattingBar()
+        }
       }
       .toolbar { toolbarContent() }
       .onChange(of: mode) { viewModel.prepareForModeChange() }
@@ -72,6 +80,21 @@ private extension CommunityEditorView {
     }
   }
 
+  private var mediaTitle: LocalizedStringResource {
+    viewModel.mediaPrompt?.attachment == .audio ? .editorAudioLink : .editorVideoLink
+  }
+
+  private var sourceLinkPresented: Binding<Bool> {
+    Binding(
+      get: { viewModel.sourceLinkRange != nil },
+      set: { if !$0 { viewModel.sourceLinkRange = nil } }
+    )
+  }
+
+  private var mediaPresented: Binding<Bool> {
+    Binding(get: { viewModel.mediaPrompt != nil }, set: { if !$0 { viewModel.mediaPrompt = nil } })
+  }
+
   private var photoErrorPresented: Binding<Bool> {
     Binding(get: { viewModel.photoError != nil }, set: { if !$0 { viewModel.dismissPhotoError() } })
   }
@@ -81,11 +104,24 @@ private extension CommunityEditorView {
   }
 
   @ViewBuilder
-  private func linkEditorActions(_ draft: CommunityEditorViewModel.LinkEdit) -> some View {
-    TextField(.editorLinkPlaceholder, text: $viewModel.linkAddress)
+  private func mediaActions(_ prompt: CommunityEditorViewModel.MediaPrompt) -> some View {
+    @Bindable var prompt = prompt
+    addressField($prompt.address)
+    Button(.editorInsertBlock) { viewModel.insertMedia(prompt) }
+      .disabled(prompt.markup == nil)
+    Button(.commonCancel, role: .cancel) {}
+  }
+
+  private func addressField(_ value: Binding<String>) -> some View {
+    TextField(.editorLinkPlaceholder, text: value)
       .keyboardType(.URL)
       .textInputAutocapitalization(.never)
       .autocorrectionDisabled()
+  }
+
+  @ViewBuilder
+  private func linkEditorActions(_ draft: CommunityEditorViewModel.LinkEdit) -> some View {
+    addressField($viewModel.linkAddress)
     Button(.editorApply) { viewModel.saveLink(draft) }
       .disabled(!viewModel.canSaveLink)
     if let url = draft.originalURL {
@@ -109,7 +145,7 @@ private extension CommunityEditorView {
   private func modePickerView() -> some View {
     Picker(
       .editorModeTitle,
-      selection: $mode
+      selection: $viewModel.mode
     ) {
       Text(
         viewModel.sourceOnly
@@ -122,45 +158,168 @@ private extension CommunityEditorView {
 
   @ViewBuilder
   private func editorModeView() -> some View {
+    if mode == .editor && viewModel.sourceOnly {
+      previewView()
+    } else {
+      let source = mode == .source
+      let query = source ? viewModel.sourceMentionQuery : viewModel.focusedMentionQuery
+      editorInput(suggestionHeight: query == nil ? 0 : MentionSuggestionsView.maximumHeight)
+        .overlay(alignment: .top) {
+          if let query {
+            MentionSuggestionsView(
+              model: viewModel.suggestions,
+              query: query.value,
+              select: source ? viewModel.selectSourceMention : viewModel.selectMention
+            )
+            .padding(.top, max(0, viewModel.visibleCaret.maxY))
+          }
+        }
+    }
+  }
+
+  @ViewBuilder
+  private func editorInput(suggestionHeight: CGFloat) -> some View {
     switch mode {
     case .editor:
-      if viewModel.sourceOnly {
-        previewView()
-      } else {
-        PhotoTextView(model: viewModel, autofocus: autofocus)
-      }
+      PhotoTextView(
+        model: viewModel,
+        autofocus: autofocus && viewModel.mediaPrompt == nil,
+        suggestionHeight: suggestionHeight
+      )
     case .source:
-      TextEditor(text: Binding(get: { viewModel.markdown }, set: { viewModel.loadSource($0) }))
-        .font(.body.monospaced())
-        .autocorrectionDisabled()
-        .textInputAutocapitalization(.never)
+      MarkdownSourceTextView(model: viewModel, suggestionHeight: suggestionHeight)
         .padding(.horizontal, Constants.contentSpacing)
-        .accessibilityIdentifier("community.markdownEditor")
     }
   }
 
   private func previewView() -> some View {
     ScrollView {
-      MarkdownPreview(source: viewModel.markdown)
-        .padding(.horizontal, Constants.previewHorizontalInset)
-        .padding(.vertical, Constants.previewVerticalInset)
+      if let document = viewModel.previewDocument {
+        MarkdownPreview(document: document, highlightsMention: viewModel.highlightsMention)
+      } else {
+        Text(verbatim: viewModel.markdown)
+      }
     }
+    .contentMargins(.horizontal, Constants.previewHorizontalInset, for: .scrollContent)
+    .contentMargins(.vertical, Constants.previewVerticalInset, for: .scrollContent)
   }
 
   private func formattingButtonsView() -> some View {
     HStack(spacing: Constants.zero) {
-      ForEach(CommunityEditorViewModel.Format.allCases) { format in
-        formatButton(format)
+      if let block = viewModel.activeBlock, mode == .editor {
+        codeTools(block)
+      } else {
+        if mode == .source {
+          sourceTools()
+        } else {
+          formattingMenu()
+          mentionButton()
+          linkButton()
+            .background(
+              viewModel.isLinkSelected ? Constants.selectedBackground : .clear, in: .capsule
+            )
+            .accessibilityLabel(.editorAddLink)
+          photoButton()
+        }
+        insertMenu()
       }
-      linkButton()
-        .background(
-          viewModel.isLinkSelected ? Constants.selectedBackground : .clear,
-          in: .capsule
-        )
-        .accessibilityLabel(
-          .editorAddLink)
-      photoButton()
     }
+  }
+
+  @ViewBuilder private func codeTools(_ block: CodeAttachment) -> some View {
+    Button { block.box.pair("  ", "") } label: { toolIcon(Constants.indent) }
+      .accessibilityLabel(.editorIndent)
+    pairButton("{", "}", label: .editorBraces, block: block)
+    pairButton("(", ")", label: .editorParentheses, block: block)
+    pairButton("[", "]", label: .editorBrackets, block: block)
+    pairButton("\"", "\"", label: .editorQuotes, block: block)
+  }
+
+  private func pairButton(
+    _ left: String, _ right: String, label: LocalizedStringResource, block: CodeAttachment
+  ) -> some View {
+    Button { block.box.pair(left, right) } label: { toolText(left + right) }
+      .accessibilityLabel(label)
+  }
+
+  @ViewBuilder private func sourceTools() -> some View {
+    sourceKey("#", .editorHeading, .heading)
+    sourceKey("**", .editorBold, .bold)
+    sourceKey("~~", .editorStrike, .strike)
+    Menu {
+      Button(.editorInlineCode, systemImage: Constants.code) {
+        viewModel.applySourceCommand(.inlineCode)
+      }
+      Button(.editorCodeBlock, systemImage: Constants.block, action: viewModel.insertCodeBlock)
+    } label: { toolIcon(Constants.code) }
+    .accessibilityLabel(.editorCode)
+    Button(action: viewModel.promptForSourceLink) { toolIcon(Constants.link) }
+      .accessibilityLabel(.editorAddLink)
+    mentionButton()
+  }
+
+  private func formattingMenu() -> some View {
+    let formatting = viewModel.formatting
+    return Menu {
+      Section {
+        styleButton(.bold, formatting: formatting)
+        styleButton(.italic, formatting: formatting)
+        styleButton(.strike, formatting: formatting)
+      }
+      Section {
+        styleButton(.quote, formatting: formatting)
+        styleButton(.code, formatting: formatting)
+        Button(.editorCodeBlock, systemImage: Constants.block, action: viewModel.insertCodeBlock)
+      }
+      Section {
+        Button(
+          .editorClearFormatting, systemImage: Constants.clear, action: viewModel.clearFormatting)
+      }
+    } label: { toolIcon(Constants.formatting, active: formatting.isActive) }
+    .menuOrder(.fixed)
+    .accessibilityLabel(.editorFormatting)
+    .accessibilityIdentifier("community.formatting")
+  }
+
+  private func styleButton(_ style: EditorTextFormat, formatting: EditorFormatting) -> some View {
+    let state = formatting.state(for: style)
+    return Button {
+      viewModel.toggle(style)
+    } label: {
+      Label(title(for: style), systemImage: state == .on ? Constants.checked : symbol(for: style))
+    }
+    .menuActionDismissBehavior(.disabled)
+    .accessibilityValue(stateTitle(state))
+  }
+
+  private func toolIcon(_ name: String, active: Bool = false) -> some View {
+    Image(systemName: name)
+      .font(.title3.weight(.medium))
+      .foregroundStyle(active ? Color.accentColor : Color.primary)
+      .frame(maxWidth: .infinity, minHeight: Constants.touchTarget)
+      .contentShape(.rect)
+  }
+
+  private func toolText(_ value: String) -> some View {
+    Text(verbatim: value)
+      .font(.title3.monospaced().weight(.medium))
+      .lineLimit(1)
+      .minimumScaleFactor(Constants.minimumScale)
+      .frame(maxWidth: .infinity, minHeight: Constants.touchTarget)
+      .contentShape(.rect)
+  }
+
+  private func mentionButton() -> some View {
+    Button(action: viewModel.insertMentionTrigger) { toolIcon(Constants.mention) }
+      .accessibilityLabel(.editorMention)
+      .accessibilityIdentifier("community.mention")
+  }
+
+  private func sourceKey(
+    _ value: String, _ title: LocalizedStringResource, _ command: EditorSourceCommand
+  ) -> some View {
+    Button { viewModel.applySourceCommand(command) } label: { toolText(value) }
+      .accessibilityLabel(title)
   }
 
   @ToolbarContentBuilder
@@ -187,6 +346,16 @@ private extension CommunityEditorView {
         .disabled(!viewModel.canRedo)
     }
     .buttonStyle(.plain)
+  }
+
+  private func insertMenu() -> some View {
+    Menu {
+      Button(.editorVideoLink, systemImage: Constants.video) { viewModel.prompt(for: .video) }
+      Button(.editorAudioLink, systemImage: Constants.audio) { viewModel.prompt(for: .audio) }
+    } label: { toolIcon(Constants.media) }
+    .menuOrder(.fixed)
+    .accessibilityIdentifier("community.media")
+    .accessibilityLabel(.editorMedia)
   }
 
   private func photoButton() -> some View {
@@ -219,6 +388,7 @@ private extension CommunityEditorView {
     case .bold: Constants.bold
     case .italic: Constants.italic
     case .strike: Constants.strike
+    case .quote: Constants.quote
     case .code: Constants.code
     }
   }
@@ -228,6 +398,7 @@ private extension CommunityEditorView {
     case .bold: .editorBold
     case .italic: .editorItalic
     case .strike: .editorStrike
+    case .quote: .editorQuote
     case .code: .editorCode
     }
   }
@@ -270,27 +441,24 @@ private extension CommunityEditorView {
     }
   }
 
-  private func formatButton(_ format: CommunityEditorViewModel.Format) -> some View {
-    let state = viewModel.state(for: format)
-    return Button {
-      viewModel.toggle(format)
-    } label: {
-      Image(systemName: symbol(for: format))
-        .frame(maxWidth: .infinity, minHeight: Constants.touchTarget)
-        .contentShape(.rect)
-    }
-    .buttonStyle(.plain)
-    .background(state == .on ? Constants.selectedBackground : .clear, in: .capsule)
-    .accessibilityLabel(title(for: format))
-    .accessibilityValue(stateTitle(state))
-  }
 }
 
 private enum Constants {
   static let maximumSelectedPhotos = 10
+  static let indent = "arrow.right.to.line"
+  static let block = "curlybraces"
+  static let formatting = "textformat"
+  static let checked = "checkmark"
+  static let clear = "eraser"
+  static let mention = "at"
+  static let video = "video"
+  static let audio = "waveform"
+  static let media = "paperclip"
+  static let minimumScale: CGFloat = 0.6
   static let photo = "photo.badge.plus"
   static let bold = "bold"
   static let italic = "italic"
+  static let quote = "text.quote"
   static let strike = "strikethrough"
   static let code = "chevron.left.forwardslash.chevron.right"
   static let zero: CGFloat = 0

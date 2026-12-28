@@ -559,9 +559,12 @@ let package = Package(
         .product(name: "Markdown", package: "swift-markdown"),
         .product(name: "Sharing", package: "swift-sharing"),
         .product(name: "SwiftNavigation", package: "swift-navigation"),
+        "AudioPlayerFeature",
         "CommunityMarkdownFeature",
         "CommunityMarkdownService",
         "CommunityProfileService",
+        "CommunityService",
+        "FriendlyUIKit",
       ],
       resources: [
         .process("Resources"),
@@ -1164,8 +1167,10 @@ let package = Package(
         .product(name: "Nuke", package: "Nuke"),
         "CommunityEditorFeature",
         "CommunityEditorFeatureLive",
+        "CommunityMarkdownFeature",
         "CommunityMarkdownService",
         "CommunityProfileService",
+        "CommunityService",
         "FilesApi",
         "FilesApiLive",
       ]

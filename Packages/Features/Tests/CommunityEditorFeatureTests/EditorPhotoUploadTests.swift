@@ -79,6 +79,52 @@ import UIKit
     expectNoDifference(photo.presentation.state, .uploaded(url))
   }
 
+  @Test(arguments: [true, false])
+  func pendingInsertionTracksPhotoURLChanges(link: Bool) async throws {
+    let local = PhotoAttachment.localURL(UUID())
+    let source = "![](\(local))\n\nend"
+    let client = ControlledPhotoClient()
+    let model = withDependencies { $0[EditorPhotoService.self] = client.service } operation: {
+      CommunityEditorViewModel(source: source)
+    }
+    model.start(session: session)
+    model.mode = .source
+    model.sourceSelection = NSRange(location: source.utf16.count, length: 0)
+    await client.waitUntilStarted()
+    if link { model.promptForSourceLink() } else { model.prompt(for: .audio) }
+    model.sourceSelection = nil
+    let remote = try #require(
+      URL(string: "https://example.org/" + String(repeating: "z", count: 110)))
+    await client.finish(remote)
+    await waitFor { model.markdown.contains(remote.absoluteString) }
+    if link {
+      model.linkAddress = "https://example.org"
+      model.insertSourceLink()
+    } else {
+      let prompt = try #require(model.mediaPrompt)
+      prompt.address = "https://example.org/song.mp3"
+      model.insertMedia(prompt)
+    }
+    #expect(model.markdown.hasPrefix("![](\(remote))\n\nend"))
+    #expect(model.markdown.contains(link ? "](https://example.org)" : "song.mp3"))
+  }
+
+  @Test func sourceDraftResolvesOnlyImageDestinations() async {
+    let local = PhotoAttachment.localURL(UUID())
+    let literal = "~~~\n![](\(local))\n~~~"
+    let source = "\(literal)\n\n🐾 ![кот](\(local))"
+    let client = ControlledPhotoClient(restoredURL: url)
+    let model = withDependencies { $0[EditorPhotoService.self] = client.service } operation: {
+      CommunityEditorViewModel(source: source)
+    }
+    model.sourceSelection = NSRange(location: source.utf16.count, length: 0)
+    #expect(!model.canPublish)
+    model.start(session: session)
+    await waitFor { model.canPublish }
+    #expect(model.markdown == "\(literal)\n\n🐾 ![кот](\(url))")
+    #expect(model.sourceSelection?.location == model.markdown.utf16.count)
+  }
+
   @Test func reopeningLocalDraftUsesPersistedURL() async throws {
     let id = UUID()
     let client = ControlledPhotoClient(restoredURL: url)

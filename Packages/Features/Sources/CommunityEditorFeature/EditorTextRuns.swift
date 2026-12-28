@@ -7,7 +7,8 @@ enum EditorTextRuns {
     _ text: NSAttributedString, using body: ([NSAttributedString.Key: Any], NSRange) -> Void
   ) {
     let source = text.string as NSString
-    text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) { attributes, range, _ in
+    let document = NSRange(location: 0, length: text.length)
+    text.enumerateAttributes(in: document) { attributes, range, _ in
       guard attributes[.attachment] != nil else { body(attributes, range); return }
       enumerateAttachmentRange(range, in: source, attributes: attributes, using: body)
     }
@@ -33,4 +34,17 @@ private extension EditorTextRuns {
 
 private enum Constants {
   static let attachment: unichar = 0xfffc
+}
+
+extension NSAttributedString {
+  var containsEditorAttachment: Bool {
+    var found = false
+    enumerateAttribute(.attachment, in: NSRange(location: 0, length: length)) { value, _, stop in
+      if value != nil {
+        found = true
+        stop.pointee = true
+      }
+    }
+    return found
+  }
 }
