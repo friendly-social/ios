@@ -12,6 +12,7 @@ package final class MediaPlaybackModel {
   @ObservationIgnored @Dependency(AudioPlaybackService.self) private var service
   @ObservationIgnored private lazy var player = service.makePlayer()
 
+  var isLoading: Bool { player.isLoading }
   package var isPlaying: Bool { player.isPlaying }
   var isAdvancing: Bool { player.isAdvancing }
   var failed: Bool { player.failed }

@@ -14,9 +14,13 @@ package struct InlineAudioView: View {
     let playing = current && audio?.isPlaying == true
     Button { audio?.toggle(media) } label: {
       HStack(spacing: Constants.spacing) {
-        Image(systemName: playing ? Constants.pause : Constants.play)
-          .font(.body.weight(.medium))
-          .frame(width: Constants.iconWidth)
+        if current && audio?.isLoading == true {
+          ProgressView().frame(width: Constants.iconWidth)
+        } else {
+          Image(systemName: playing ? Constants.pause : Constants.play)
+            .font(.body.weight(.medium))
+            .frame(width: Constants.iconWidth)
+        }
         TrackLabel(media: media, audio: current ? audio : nil, fraction: nil, isAccessory: false)
       }
       .frame(maxWidth: .infinity, minHeight: Constants.height, alignment: .leading)

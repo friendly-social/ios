@@ -192,7 +192,8 @@ private extension CommunityPostDetailView {
   private func selectedPostView() -> some View {
     postLayout(for: model.post, original: selectedContent) { displayed in
       selectedBodyView(displayed)
-        .environment(\.requestedMarkdownVideo, $requestedVideo)
+        .environment(
+          \.requestedMarkdownVideo, model.loaded || model.loadError != nil ? $requestedVideo : nil)
     } reply: {
       model.reply(to: model.post)
     }

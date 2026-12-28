@@ -17,7 +17,9 @@ package struct MarkdownMediaView: View {
   }
 
   package var body: some View {
-    if media.kind == .audio {
+    if media.url.scheme == "friendly-media" {
+      ProgressView()
+    } else if media.kind == .audio {
       InlineAudioView(media: media)
     } else {
       VideoPlayerView(media: media)

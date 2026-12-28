@@ -1,6 +1,8 @@
 import AVFoundation
 import CryptoKit
+import Dependencies
 import Foundation
+import MediaFileService
 import Nuke
 import Synchronization
 import UIKit
@@ -11,6 +13,7 @@ actor VideoThumbnailServiceLive {
     var subscribers: Set<UUID> = []
   }
 
+  @Dependency(MediaFileService.self) private var cache
   private let memory = Mutex(MemoryCache())
   private lazy var disk: DataCache? = {
     let cache = try? DataCache(name: Constants.cacheName)
@@ -91,7 +94,9 @@ private extension VideoThumbnailServiceLive {
       remember(image, url: url, key: key)
       return image
     }
-    guard let image = await Self.generate(url), !Task.isCancelled else { return nil }
+    let source = MediaFileService.isHosted(url)
+      ? await cache.cachedURL(remote: url, kind: .video) : url
+    guard let source, let image = await Self.generate(source), !Task.isCancelled else { return nil }
     remember(image, url: url, key: key)
     if let data = UIImage(cgImage: image).jpegData(compressionQuality: Constants.quality) {
       disk?.storeData(data, for: key)

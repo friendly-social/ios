@@ -10,6 +10,7 @@ public struct AudioPlaybackService: Sendable {
 }
 
 @MainActor public protocol AudioPlayback: AnyObject, Observable {
+  var isLoading: Bool { get }
   var isPlaying: Bool { get }
   var isAdvancing: Bool { get }
   var failed: Bool { get }
@@ -20,6 +21,10 @@ public struct AudioPlaybackService: Sendable {
   func pause()
   func stop()
   func seek(to seconds: Double)
+}
+
+public extension AudioPlayback {
+  var isLoading: Bool { false }
 }
 
 extension AudioPlaybackService: TestDependencyKey {

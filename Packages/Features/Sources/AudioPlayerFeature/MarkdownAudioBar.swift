@@ -104,10 +104,16 @@ private extension MarkdownAudioBar {
 
   private func playButton() -> some View {
     Button { audio.toggle(track) } label: {
-      Label(audio.isPlaying ? .mediaPause : .mediaPlay,
-            systemImage: audio.isPlaying ? Constants.pause : Constants.play)
-        .frame(width: Constants.touchTarget, height: Constants.touchTarget)
-        .contentShape(.rect)
+      Group {
+        if audio.isLoading {
+          ProgressView().accessibilityLabel(.mediaPause)
+        } else {
+          Label(audio.isPlaying ? .mediaPause : .mediaPlay,
+                systemImage: audio.isPlaying ? Constants.pause : Constants.play)
+        }
+      }
+      .frame(width: Constants.touchTarget, height: Constants.touchTarget)
+      .contentShape(.rect)
     }
   }
 

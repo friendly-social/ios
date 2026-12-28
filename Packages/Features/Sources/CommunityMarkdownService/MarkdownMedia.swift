@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 public struct MarkdownMedia: Sendable, Equatable {
@@ -6,6 +7,16 @@ public struct MarkdownMedia: Sendable, Equatable {
   public let url: URL
   public let kind: Kind
   public let label: String
+  package let poster: URL?
+  package let videoSize: CGSize?
+
+  init(url: URL, kind: Kind, label: String, poster: URL? = nil, videoSize: CGSize? = nil) {
+    self.url = url
+    self.kind = kind
+    self.label = label
+    self.poster = poster
+    self.videoSize = videoSize
+  }
 
   public var displayName: String {
     let name = label.removingPercentEncoding ?? label
@@ -16,12 +27,23 @@ public struct MarkdownMedia: Sendable, Equatable {
     case audio, video
     public var id: Self { self }
 
-    public func markdown(for input: String) -> String? {
+    public func markdown(for input: String, poster: URL? = nil, size: CGSize? = nil) -> String? {
       guard let url = MarkdownMedia.remoteURL(input) else { return nil }
       if self == .video, let id = MarkdownMedia.youtubeID(url) { return "<https://youtu.be/\(id)>" }
-      let value = url.absoluteString.replacingOccurrences(of: "&", with: "&amp;")
+      var attributes = "src=\"\(escaped(url))\""
+      if self == .video, let poster, MarkdownMedia.remoteURL(poster.absoluteString) != nil {
+        attributes += " poster=\"\(escaped(poster))\""
+      }
+      if self == .video, let size, size.width.isFinite, size.height.isFinite,
+        (1...16384).contains(size.width), (1...16384).contains(size.height) {
+        attributes += " width=\"\(Int(size.width))\" height=\"\(Int(size.height))\""
+      }
+      return "<\(rawValue) \(attributes) controls></\(rawValue)>"
+    }
+
+    private func escaped(_ url: URL) -> String {
+      url.absoluteString.replacingOccurrences(of: "&", with: "&amp;")
         .replacingOccurrences(of: "\"", with: "&quot;")
-      return "<\(rawValue) src=\"\(value)\" controls></\(rawValue)>"
     }
   }
 
@@ -32,20 +54,27 @@ public struct MarkdownMedia: Sendable, Equatable {
     }
     let kind = String(opening.1).lowercased()
     var rest = tag[opening.range.upperBound...]
-    var src: String?
+    var fields: [String: String] = [:]
     while let attribute = rest.prefixMatch(of: Constants.attribute) {
-      if attribute.1.lowercased() == "src" {
-        guard src == nil else { return nil }
-        src = (attribute.2 ?? attribute.3 ?? attribute.4).map(String.init)
+      let key = attribute.1.lowercased()
+      if let value = attribute.2 ?? attribute.3 ?? attribute.4 {
+        guard fields[key] == nil else { return nil }
+        fields[key] = String(value).replacingOccurrences(of: "&amp;", with: "&")
       }
       rest = rest[attribute.range.upperBound...]
     }
     let end = rest.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     let suffix = end.dropFirst().trimmingCharacters(in: .whitespacesAndNewlines)
     guard end == "/>" || (end.hasPrefix(">") && (suffix.isEmpty || suffix == "</\(kind)>")),
-          let src, let url = remoteURL(src.replacingOccurrences(of: "&amp;", with: "&"))
+          let src = fields["src"], let url = attachmentURL(src)
     else { return nil }
-    return Self(url: url, kind: kind == "audio" ? .audio : .video, label: url.lastPathComponent)
+    let label = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+      .first(where: { $0.name == "name" })?.value
+    return Self(
+      url: url, kind: kind == "audio" ? .audio : .video,
+      label: url.host == "api.getfriend.ly" ? label ?? kind : url.lastPathComponent,
+      poster: kind == "video" ? fields["poster"].flatMap(remoteURL) : nil,
+      videoSize: kind == "video" ? dimensions(fields) : nil)
   }
 
   static func youtube(in content: [MarkdownDocument.Inline]) -> Self? {
@@ -58,6 +87,20 @@ public struct MarkdownMedia: Sendable, Equatable {
 }
 
 private extension MarkdownMedia {
+  private static func dimensions(_ fields: [String: String]) -> CGSize? {
+    guard let width = fields["width"].flatMap(Int.init),
+      let height = fields["height"].flatMap(Int.init),
+      (1...16384).contains(width), (1...16384).contains(height),
+      (0.1...10).contains(Double(width) / Double(height)) else { return nil }
+    return CGSize(width: width, height: height)
+  }
+
+  private static func attachmentURL(_ value: String) -> URL? {
+    if let url = URL(string: value), url.scheme == "friendly-media",
+      let host = url.host, UUID(uuidString: host) != nil { return url }
+    return remoteURL(value)
+  }
+
   private static func remoteURL(_ input: String) -> URL? {
     let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let url = URL(string: value), MarkdownCodec.isAllowedLink(url),

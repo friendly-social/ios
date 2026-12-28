@@ -1,4 +1,5 @@
-import CommunityMarkdownService
+@testable import CommunityMarkdownService
+import CoreGraphics
 import Foundation
 import Testing
 
@@ -35,6 +36,32 @@ struct MarkdownCodecTests {
     #expect(
       MarkdownExcerpt(document: try MarkdownDocument(source: source + "\n\n" + source))
         .isTruncated)
+  }
+
+  @Test func videoPosterPreservesDimensionsAndEscapesMetadata() throws {
+    let source = "https://api.getfriend.ly/files/download/1/video"
+    let poster = try #require(
+      URL(string: "https://api.getfriend.ly/files/download/2/frame?a=1&b=2"))
+    let size = CGSize(width: 360, height: 640)
+    let markup = try #require(MarkdownMedia.Attachment.video.markdown(
+      for: source, poster: poster, size: size))
+    #expect(markup.contains("&amp;"))
+    let document = try MarkdownDocument(source: markup)
+    guard case let .paragraph(items) = document.blocks.first?.kind,
+      case let .media(media) = items.first?.kind else {
+      Issue.record("Expected a video block")
+      return
+    }
+    #expect(media.poster == poster)
+    #expect(media.videoSize == size)
+    #expect(media.url.absoluteString == source)
+  }
+
+  @Test func unsafePosterAndExtremeDimensionsCannotBreakVideoLayout() throws {
+    let markup = "<video src='https://example.org/a' poster='file:///a' width='1' height='9000'/>"
+    let media = try #require(MarkdownMedia.html(markup))
+    #expect(media.poster == nil)
+    #expect(media.videoSize == nil)
   }
 
   @Test func standaloneYouTubeLinkBecomesMedia() throws {

@@ -155,9 +155,15 @@ import WebKit
 private extension InlineVideoSessionTests {
   private func loadVideo(_ session: YoutubeVideoSession) async throws {
     session.webView.loadHTMLString("<video></video>", baseURL: nil)
-    for _ in 0..<100 where session.webView.isLoading {
+    let deadline = ContinuousClock.now + .seconds(10)
+    while ContinuousClock.now < deadline {
+      let ready = try await session.webView.callAsyncJavaScript(
+        "return document.readyState === 'complete' && !!document.querySelector('video')",
+        arguments: [:], in: nil, contentWorld: .defaultClient)
+      if ready as? Bool == true { return }
       try await Task.sleep(for: .milliseconds(50))
     }
+    throw URLError(.timedOut)
   }
 
   private func changePresentation(_ session: YoutubeVideoSession, to mode: String, webkit: Bool)

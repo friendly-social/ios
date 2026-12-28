@@ -3,12 +3,16 @@ import AudioPlaybackService
 import Combine
 import Dependencies
 import Foundation
+import MediaFileService
 import MediaSessionService
 import Observation
 
 @MainActor @Observable
 final class AudioPlaybackServiceLive: AudioPlayback {
   @ObservationIgnored @Dependency(MediaSessionService.self) private var session
+  @ObservationIgnored @Dependency(MediaFileService.self) private var cache
+  @ObservationIgnored private var download: Task<Void, Never>?
+  private(set) var isLoading = false
   private let sessionID = UUID()
   private var url: URL?
   private var sampledPosition: Double = 0
@@ -32,12 +36,18 @@ final class AudioPlaybackServiceLive: AudioPlayback {
   @ObservationIgnored private var clock: Any?
 
   func toggle(_ url: URL) {
-    if url != self.url || failed {
+    if isLoading && self.url == url {
       stop()
-      let player = AVPlayer(url: url)
-      self.player = player
+      return
+    }
+    if url != self.url || failed || player == nil {
+      stop()
       self.url = url
-      observe(player)
+      if MediaFileService.isHosted(url) {
+        load(url)
+        return
+      }
+      prepare(url)
     }
     guard let player else { return }
     if player.timeControlStatus != .paused {
@@ -52,12 +62,18 @@ final class AudioPlaybackServiceLive: AudioPlayback {
   }
 
   func pause() {
+    if isLoading { stop(); return }
     guard let player else { return }
     player.pause()
     refresh(player)
   }
 
   func stop() {
+    download?.cancel()
+    download = nil
+    isLoading = false
+    url = nil
+    failed = false
     guard let player else { return }
     observations.removeAll()
     endObservation = nil
@@ -67,12 +83,10 @@ final class AudioPlaybackServiceLive: AudioPlayback {
     player.pause()
     player.replaceCurrentItem(with: nil)
     self.player = nil
-    url = nil
     isPlaying = false
     speed = 0
     sampledPosition = 0
     duration = 0
-    failed = false
     session.release(sessionID)
   }
 
@@ -92,6 +106,30 @@ final class AudioPlaybackServiceLive: AudioPlayback {
 }
 
 private extension AudioPlaybackServiceLive {
+  private func load(_ remote: URL) {
+    isLoading = true
+    let cache = cache
+    download = Task { [weak self] in
+      do {
+        let file = try await cache.localURL(remote: remote, kind: .audio)
+        guard !Task.isCancelled, let self, url == remote else { return }
+        isLoading = false
+        prepare(file)
+        toggle(remote)
+      } catch {
+        guard !Task.isCancelled, let self, url == remote else { return }
+        isLoading = false
+        failed = true
+      }
+    }
+  }
+
+  private func prepare(_ file: URL) {
+    let player = AVPlayer(url: file)
+    self.player = player
+    observe(player)
+  }
+
   private func observe(_ player: AVPlayer) {
     guard let item = player.currentItem else { return }
     let update: @Sendable () -> Void = { [weak self, weak player] in
