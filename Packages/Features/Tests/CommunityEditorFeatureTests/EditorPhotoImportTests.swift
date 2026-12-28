@@ -252,6 +252,74 @@ private actor ImportSelection {
     #expect(model.markdown == "ABCD")
     #expect(model.canPublish)
   }
+
+  @Test func pendingMediaClipboardRoundTripSharesTransferAfterMoveAndUndo() async throws {
+    let file = EditorMediaFile(id: UUID(), kind: .video)
+    let transfer = MediaTransfer()
+    let remote = try #require(URL(string: "https://example.org/clip.mp4"))
+    let model = makeModel(file: file, state: transfer, source: file.placeholder + "\n\nAfter")
+    let original = try #require(model.text.attribute(.attachment, at: 0, effectiveRange: nil)
+      as? MediaAttachment)
+    let fragment = PhotoFragment(NSAttributedString(attachment: original))
+    let data = try #require(fragment.encodedData(maximumBytes: PhotoFragment.maximumEncodedBytes))
+    let decoded = try JSONDecoder().decode(PhotoFragment.self, from: data)
+    let pasted = try #require(decoded.attributedText()?.attribute(
+      .attachment, at: 0, effectiveRange: nil) as? MediaAttachment)
+    model.moveBlock(original, to: model.text.length)
+    model.bindMedia(pasted)
+    let upload = try #require(original.upload)
+    #expect(pasted.upload === upload)
+    model.undo()
+    await transfer.finish(remote)
+    try await waitFor { model.canPublish && pasted.markdown.contains(remote.absoluteString) }
+    #expect(model.markdown.contains(remote.absoluteString))
+    #expect(await transfer.count == 1)
+  }
+
+  @Test func movingPendingMediaAndUndoPreservesItsTransfer() async throws {
+    let file = EditorMediaFile(id: UUID(), kind: .audio)
+    let transfer = MediaTransfer()
+    let remote = try #require(URL(string: "https://example.org/song.mp3"))
+    let model = makeModel(file: file, state: transfer, source: file.placeholder + "\n\nAfter")
+    let block = try #require(model.text.attribute(.attachment, at: 0, effectiveRange: nil)
+      as? MediaAttachment)
+    model.moveBlock(block, to: model.text.length)
+    #expect(model.markdown.hasPrefix("After"))
+    model.undo()
+    #expect(model.markdown.hasPrefix(file.placeholder))
+    await transfer.finish(remote)
+    try await waitFor { model.canPublish }
+    #expect(model.markdown.contains(remote.absoluteString))
+    #expect(await transfer.count == 1)
+  }
+
+  @Test func concurrentMediaCompletionsResolveBothInDocumentOrder() async throws {
+    let first = EditorMediaFile(id: UUID(), kind: .video)
+    let second = EditorMediaFile(id: UUID(), kind: .audio)
+    let video = try #require(URL(string: "https://example.org/clip.mp4"))
+    let audio = try #require(URL(string: "https://example.org/song.mp3"))
+    let firstTransfer = MediaTransfer()
+    let secondTransfer = MediaTransfer()
+    let model = withDependencies {
+      $0[EditorMediaService.self].upload = { file, _, _ in
+        let transfer = file == first ? firstTransfer : secondTransfer
+        return try await .init(url: transfer.transfer())
+      }
+    } operation: {
+      CommunityEditorViewModel(source: first.placeholder + "\n\n" + second.placeholder)
+    }
+    model.start(session: session)
+    await secondTransfer.finish(audio)
+    try await waitFor { model.markdown.contains(audio.absoluteString) }
+    #expect(!model.canPublish)
+    await firstTransfer.finish(video)
+    try await waitFor { model.canPublish }
+    let firstRange = try #require(model.markdown.range(of: video.absoluteString))
+    let secondRange = try #require(model.markdown.range(of: audio.absoluteString))
+    #expect(firstRange.lowerBound < secondRange.lowerBound)
+    #expect(await firstTransfer.count == 1)
+    #expect(await secondTransfer.count == 1)
+  }
 }
 
 private extension MediaImportTests {

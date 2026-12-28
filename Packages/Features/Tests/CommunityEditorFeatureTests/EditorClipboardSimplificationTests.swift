@@ -88,6 +88,36 @@ import UniformTypeIdentifiers
     expectNoDifference(PhotoMarkdownCodec.encode(editor.view.textStorage), before)
   }
 
+  @Test(arguments: [EditorMediaFile.Kind.video, .audio])
+  func nativeCutAndPasteResumesPendingUpload(kind: EditorMediaFile.Kind) async throws {
+    let file = EditorMediaFile(id: UUID(), kind: kind)
+    let remote = try #require(URL(string: "https://example.org/media"))
+    let source = "Left before\n\n" + file.placeholder + "\n\nafter right"
+    let (gate, signal) = AsyncStream<Void>.makeStream()
+    defer { signal.finish() }
+    let editor = try withDependencies {
+      $0[EditorMediaService.self].upload = { item, _, _ in
+        #expect(item == file)
+        try Task.checkCancellation()
+        for await _ in gate { break }
+        try Task.checkCancellation()
+        return EditorUploadedMedia(url: remote)
+      }
+    } operation: { try mountedEditor(source) }
+    defer { editor.close() }
+    editor.model.start(session: .init(accountID: 7, token: "test", sessionID: "current"))
+    try await cutAndPaste(editor)
+    #expect(!editor.model.canPublish)
+    #expect(editor.model.pendingMedia.map(\.file) == [file])
+    signal.finish()
+    for _ in 0..<100 where !editor.model.canPublish {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(editor.model.canPublish)
+    #expect(editor.model.markdown == source.replacingOccurrences(
+      of: EditorMediaFile.prefix + file.id.uuidString, with: remote.absoluteString))
+  }
+
   @Test func nativeCutAndPasteKeepsPendingPhotoIdentity() async throws {
     let id = UUID()
     let url = PhotoAttachment.localURL(id)
