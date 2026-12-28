@@ -7,14 +7,22 @@ import Networking
 struct FilesApiLive: Sendable {
   @Dependency(HTTPClient.self) private var client
 
-  func upload(_ data: Data, credentials: FilesApi.UploadCredentials? = nil) async throws -> FileDescriptor {
+  func upload(
+    _ data: Data, credentials: FilesApi.UploadCredentials? = nil,
+    format: FilesApi.Media.Format? = nil, progress: HTTPTransport.Progress? = nil
+  ) async throws -> FileDescriptor {
     let boundary = "Boundary-\(UUID().uuidString)"
-    let request = HTTPClient.Request(
+    var request = HTTPClient.Request(
       path: "files/upload",
       method: .post,
       headers: uploadHeaders(size: data.count, boundary: boundary, credentials: credentials))
     do {
-      let response = try await client.upload(request, data: multipart(data, boundary: boundary))
+      if format != nil { request.timeout = Constants.mediaTimeout }
+      let filename = format.map { "media." + $0.rawValue } ?? "image.jpg"
+      let response = try await client.upload(
+        request, data: multipart(data, boundary: boundary, filename: filename),
+        progress: progress
+      )
       guard response.statusCode == 200 else {
         throw FilesApi.Error.serverError(statusCode: response.statusCode)
       }
@@ -48,11 +56,11 @@ private extension FilesApiLive {
     return headers
   }
 
-  private func multipart(_ data: Data, boundary: String) -> Data {
+  private func multipart(_ data: Data, boundary: String, filename: String) -> Data {
     var body = Data()
     body.append(Data("--\(boundary)\r\n".utf8))
-    body.append(Data(
-      "Content-Disposition: form-data; name=\"file\"; filename=\"image.jpg\"; size=\(data.count)\r\n".utf8))
+    let part = "Content-Disposition: form-data; name=\"file\"; filename=\"\(filename)\""
+    body.append(Data("\(part); size=\(data.count)\r\n".utf8))
     body.append(Data("Content-Type: application/octet-stream\r\n\r\n".utf8))
     body.append(data)
     body.append(Data("\r\n--\(boundary)--\r\n".utf8))
@@ -67,4 +75,8 @@ private struct FileDescriptorResponse: Decodable {
   func domain() throws -> FileDescriptor {
     try FileDescriptor(id: FileId(id), accessHash: FileAccessHash(accessHash))
   }
+}
+
+private enum Constants {
+  static let mediaTimeout: TimeInterval = 180
 }
