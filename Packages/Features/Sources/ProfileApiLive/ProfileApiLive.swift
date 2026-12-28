@@ -3,6 +3,7 @@ import Foundation
 import Models
 import Networking
 import ProfileApi
+import UserDetailsCoding
 
 struct ProfileApiLive: Sendable {
   @Dependency(HTTPClient.self) private var client
@@ -53,7 +54,7 @@ struct ProfileApiLive: Sendable {
   ) async throws {
     let body = UserEditBody(
       nickname: nickname.string, description: description.string,
-      interests: interests.map(\.string), avatar: avatar.map(ProfileFileDTO.init),
+      interests: interests.map(\.string), avatar: avatar.map(FileDescriptorDTO.init),
       socialLink: socialLink?.string)
     let options = HTTPClient.Request.Options(
       urlPath: "users/edit", headers: authorizationHeaders(authorization))

@@ -43,13 +43,6 @@ struct DiscoveryFeedServiceLive: Sendable {
 
 private extension DiscoveryFeedServiceLive {
   private func commonFriends(for entry: FeedQueue.Entry) -> [FriendSummary] {
-    entry.commonFriends.map { friend in
-      .init(
-        id: friend.id,
-        accessHash: friend.accessHash,
-        nickname: friend.nickname,
-        avatarURL: friend.avatar.map { filesApi.downloadURL(for: $0) }
-      )
-    }
+    entry.commonFriends.map { FriendSummary($0, avatarURL: filesApi.downloadURL(for:)) }
   }
 }

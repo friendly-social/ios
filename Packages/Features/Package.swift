@@ -204,12 +204,17 @@ let package = Package(
       ]
     ),
     .target(
+      name: "UserDetailsCoding",
+      dependencies: [.product(name: "Models", package: "Domain")]
+    ),
+    .target(
       name: "ProfileApiLive",
       dependencies: [
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Models", package: "Domain"),
         .product(name: "Networking", package: "Infrastructure"),
         "ProfileApi",
+        "UserDetailsCoding",
       ]
     ),
     .target(
@@ -227,6 +232,7 @@ let package = Package(
         .product(name: "Models", package: "Domain"),
         .product(name: "Networking", package: "Infrastructure"),
         "FriendsApi",
+        "UserDetailsCoding",
       ]
     ),
     .target(
@@ -244,6 +250,7 @@ let package = Package(
         .product(name: "Models", package: "Domain"),
         .product(name: "Networking", package: "Infrastructure"),
         "FeedApi",
+        "UserDetailsCoding",
       ]
     ),
     .target(

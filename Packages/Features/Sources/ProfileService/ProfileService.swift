@@ -12,11 +12,6 @@ public struct ProfileService: Sendable {
   public var signOut: @Sendable () -> Void
 }
 
-public enum ProfileSelection {
-  case current
-  case other(id: UserId, accessHash: UserAccessHash)
-}
-
 public struct LoadedProfile: Sendable {
   public enum Relationship: Sendable {
     case own
