@@ -20,6 +20,7 @@ import FriendAccessServiceLive
 import FriendsApiLive
 import ImageServiceLive
 import InvitationServiceLive
+import MediaFileServiceLive
 import MediaSessionServiceLive
 import NetworkingLive
 import NotificationDetailsApiLive

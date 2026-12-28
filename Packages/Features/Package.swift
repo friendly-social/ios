@@ -18,6 +18,8 @@ let package = Package(
     .library(name: "AccountSessionService", targets: ["AccountSessionService"]),
     .library(name: "AuthFeature", targets: ["AuthFeature"]),
     .library(name: "AudioPlayerFeature", targets: ["AudioPlayerFeature"]),
+    .library(name: "MediaFileService", targets: ["MediaFileService"]),
+    .library(name: "MediaFileServiceLive", targets: ["MediaFileServiceLive"]),
     .library(name: "SyntaxHighlightingService", targets: ["SyntaxHighlightingService"]),
     .library(name: "SyntaxHighlightingServiceLive", targets: ["SyntaxHighlightingServiceLive"]),
     .library(name: "CommunityMarkdownFeature", targets: ["CommunityMarkdownFeature"]),
@@ -451,6 +453,20 @@ let package = Package(
       resources: [.process("Resources")]
     ),
     .target(
+      name: "MediaFileService",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesMacros", package: "swift-dependencies"),
+      ]
+    ),
+    .target(
+      name: "MediaFileServiceLive",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        "MediaFileService",
+      ]
+    ),
+    .target(
       name: "MediaSessionService",
       dependencies: [.product(name: "Dependencies", package: "swift-dependencies")]
     ),
@@ -479,6 +495,7 @@ let package = Package(
         .product(name: "Dependencies", package: "swift-dependencies"),
         "AudioPlayerFeature",
         "CommunityMarkdownService",
+        "MediaFileService",
         "VideoPlaybackService",
         "VideoThumbnailService",
       ],
@@ -496,6 +513,7 @@ let package = Package(
       dependencies: [
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Nuke", package: "Nuke"),
+        "MediaFileService",
         "VideoThumbnailService",
       ]
     ),
@@ -510,6 +528,7 @@ let package = Package(
       dependencies: [
         .product(name: "Dependencies", package: "swift-dependencies"),
         "AudioPlaybackService",
+        "MediaFileService",
         "MediaSessionService",
       ]
     ),
@@ -581,6 +600,7 @@ let package = Package(
         "CommunityEditorFeature",
         "CommunityProfileService",
         "FilesApi",
+        "MediaFileService",
       ]
     ),
     .target(
@@ -1011,6 +1031,7 @@ let package = Package(
         "FriendAccessServiceLive",
         "FriendsApiLive",
         "InvitationServiceLive",
+        "MediaFileServiceLive",
         "MediaSessionServiceLive",
         "NotificationDetailsApiLive",
         "NotificationOpeningServiceLive",
@@ -1190,6 +1211,7 @@ let package = Package(
         "CommunityService",
         "FilesApi",
         "FilesApiLive",
+        "MediaFileService",
       ]
     ),
     .testTarget(
@@ -1199,6 +1221,8 @@ let package = Package(
         "CommunityMarkdownFeature",
         "CommunityMarkdownService",
         "FriendlyUIKit",
+        "MediaFileService",
+        "MediaFileServiceLive",
         "PhotoViewerFeature",
         "SyntaxHighlightingService",
         "SyntaxHighlightingServiceLive",
