@@ -9,6 +9,12 @@ import Markdown
   var entityIDs: Set<String> { references.ids }
   private(set) lazy var pending = Self.pendingImages(in: markup)
 
+  private(set) lazy var pendingMedia: [(file: EditorMediaFile, range: NSRange)] = {
+    guard source.localizedCaseInsensitiveContains(EditorMediaFile.prefix) else { return [] }
+    let lines = source.utf8.split(separator: 10, omittingEmptySubsequences: false)
+    return mediaRanges(in: markup, lines: lines)
+  }()
+
   init(_ source: String) {
     self.source = source
   }
@@ -44,6 +50,21 @@ import Markdown
 }
 
 private extension EditorDocument {
+  private func mediaRanges(
+    in node: any Markup, lines: [Substring.UTF8View]
+  ) -> [(EditorMediaFile, NSRange)] {
+    if node is HTMLBlock || node is InlineHTML {
+      guard let range = node.range?.bounds(in: source, lines: lines),
+        let media = MarkdownMedia.html(String(source[range])),
+        let file = EditorMediaFile(media),
+        let address = source.range(
+          of: media.url.absoluteString, options: .caseInsensitive, range: range)
+      else { return [] }
+      return [(file, NSRange(address, in: source))]
+    }
+    return node.children.flatMap { mediaRanges(in: $0, lines: lines) }
+  }
+
   private static func pendingImages(in node: any Markup) -> [PendingImage] {
     if let image = node as? Markdown.Image, let value = image.source,
        let url = URL(string: value), PhotoAttachment.isLocalSource(url) {

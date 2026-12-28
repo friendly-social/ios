@@ -3,6 +3,7 @@ import CommunityMarkdownService
 import Foundation
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 public struct CommunityEditorView: View {
   @Bindable private var viewModel: CommunityEditorViewModel
@@ -10,6 +11,8 @@ public struct CommunityEditorView: View {
   private typealias Mode = CommunityEditorViewModel.Mode
   private var mode: Mode { viewModel.mode }
   @Environment(\.openURL) private var openURL
+  @State private var pickedMovie: PhotosPickerItem?
+  @State private var pickedFile: URL?
   @State private var pickedPhotos: [PhotosPickerItem] = []
   public init(viewModel: CommunityEditorViewModel, autofocus: Bool = true) {
     self.viewModel = viewModel
@@ -23,7 +26,7 @@ public struct CommunityEditorView: View {
 
 private extension CommunityEditorView {
   private func contentView() -> some View {
-    editorLifecycleView()
+    mediaImportView()
       .task(id: pickedPhotos) {
         guard !pickedPhotos.isEmpty else { return }
         let items = pickedPhotos
@@ -49,6 +52,46 @@ private extension CommunityEditorView {
       }
   }
 
+  private func presented(_ item: CommunityEditorViewModel.Destination) -> Binding<Bool> {
+    Binding(
+      get: { viewModel.destination == item },
+      set: { presented in
+        if presented { viewModel.destination = item }
+        else if viewModel.destination == item { viewModel.destination = nil }
+      }
+    )
+  }
+
+  private func mediaImportView() -> some View {
+    editorLifecycleView()
+      .photosPicker(
+        isPresented: presented(.videoLibrary), selection: $pickedMovie,
+        matching: .videos, preferredItemEncoding: .current
+      )
+      .fileImporter(isPresented: presented(.files), allowedContentTypes: [.movie, .audio]) { result in
+        switch result {
+        case let .success(url): pickedFile = url
+        case .failure: viewModel.mediaError = .editorMediaInvalid
+        }
+      }
+      .task(id: pickedFile) {
+        guard let pickedFile else { return }
+        await viewModel.importMedia(.file(pickedFile))
+        self.pickedFile = nil
+      }
+      .task(id: pickedMovie) {
+        guard let pickedMovie else { return }
+        await viewModel.importMedia(.library(pickedMovie))
+        self.pickedMovie = nil
+      }
+      .alert(
+        Text(viewModel.mediaError ?? .editorMediaInvalid),
+        isPresented: Binding(
+          get: { viewModel.mediaError != nil },
+          set: { if !$0 { viewModel.mediaError = nil } })
+      ) { Button(.commonOk, role: .cancel) {} }
+  }
+
   private func editorLifecycleView() -> some View {
     editorLayout()
       .safeAreaBar(edge: .bottom) {
@@ -66,6 +109,12 @@ private extension CommunityEditorView {
         .pickerStyle(.segmented)
         .padding(.horizontal)
       editorModeView()
+      if mode == .source || viewModel.sourceOnly {
+        ForEach(viewModel.pendingMedia, id: \.file) { upload in
+          EditorMediaStatus(upload: upload)
+            .padding(.horizontal, Constants.contentSpacing)
+        }
+      }
       characterCountView()
     }
   }
@@ -350,6 +399,13 @@ private extension CommunityEditorView {
 
   private func insertMenu() -> some View {
     Menu {
+      Section {
+        Button(.editorMediaLibrary, systemImage: Constants.videoLibrary) {
+          viewModel.destination = .videoLibrary
+        }
+        Button(.editorMediaFile, systemImage: Constants.folder) { viewModel.destination = .files }
+      }
+      .disabled(viewModel.isImporting)
       Button(.editorVideoLink, systemImage: Constants.video) { viewModel.prompt(for: .video) }
       Button(.editorAudioLink, systemImage: Constants.audio) { viewModel.prompt(for: .audio) }
     } label: { toolIcon(Constants.media) }
@@ -451,6 +507,8 @@ private enum Constants {
   static let checked = "checkmark"
   static let clear = "eraser"
   static let mention = "at"
+  static let folder = "folder"
+  static let videoLibrary = "photo.on.rectangle"
   static let video = "video"
   static let audio = "waveform"
   static let media = "paperclip"

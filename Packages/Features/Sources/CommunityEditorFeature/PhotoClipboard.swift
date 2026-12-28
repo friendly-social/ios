@@ -21,15 +21,12 @@ import UniformTypeIdentifiers
     guard let data = fragment.encodedData(maximumBytes: PhotoFragment.maximumEncodedBytes) else {
       return
     }
-    let provider = NSItemProvider(object: text.editorPlainText as NSString)
-    registerFormattedText(text, on: provider)
-    provider.registerDataRepresentation(
-      forTypeIdentifier: PhotoFragment.typeIdentifier, visibility: .all
-    ) { completion in
-      completion(data, nil)
-      return nil
-    }
-    UIPasteboard.general.setItemProviders([provider], localOnly: false, expirationDate: nil)
+    var item: [String: Any] = [
+      UTType.utf8PlainText.identifier: text.editorPlainText,
+      PhotoFragment.typeIdentifier: data,
+    ]
+    if let formatted = formattedText(text) { item[formatted.type.identifier] = formatted.data }
+    UIPasteboard.general.setItems([item])
   }
 
   func textPasteConfigurationSupporting(
@@ -77,7 +74,7 @@ import UniformTypeIdentifiers
 }
 
 private extension PhotoClipboard {
-  private func registerFormattedText(_ text: NSAttributedString, on provider: NSItemProvider) {
+  private func formattedText(_ text: NSAttributedString) -> (type: UTType, data: Data)? {
     let export = NSMutableAttributedString(string: "")
     EditorTextRuns.enumerate(text) { attributes, range in
       if let mention = attributes[.attachment] as? EditorMention {
@@ -101,12 +98,8 @@ private extension PhotoClipboard {
     let format: NSAttributedString.DocumentType = hasImage ? .rtfd : .rtf
     let type: UTType = hasImage ? .flatRTFD : .rtf
     guard let data = try? export.data(from: range, documentAttributes: [.documentType: format])
-    else { return }
-    provider.registerDataRepresentation(forTypeIdentifier: type.identifier, visibility: .all) {
-      completion in
-      completion(data, nil)
-      return nil
-    }
+    else { return nil }
+    return (type, data)
   }
 
   private func compactText(_ input: NSAttributedString) -> NSAttributedString {
@@ -134,8 +127,9 @@ private extension PhotoClipboard {
         return
       }
       if let media = attachment as? MediaAttachment {
-        let copy = MediaAttachment(markdown: media.markdown, media: media.media)
+        guard let copy = MediaAttachment(markdown: media.markdown) else { return }
         copy.model = model
+        model?.bindMedia(copy)
         result.addAttribute(.attachment, value: copy, range: range)
         return
       }

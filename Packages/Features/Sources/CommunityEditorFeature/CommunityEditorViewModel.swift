@@ -2,6 +2,7 @@ import AudioPlayerFeature
 import CommunityMarkdownService
 import CommunityProfileService
 import CommunityService
+import Dependencies
 import Foundation
 import Observation
 import PhotosUI
@@ -32,7 +33,12 @@ public final class CommunityEditorViewModel {
     set { chosenMode = newValue }
   }
 
+  @ObservationIgnored @Dependency(EditorMediaService.self) private var mediaService
+  @ObservationIgnored private var uploads: [EditorMediaFile: EditorMediaUpload] = [:]
+  enum Destination { case videoLibrary, files }
+  var destination: Destination?
   var mediaPrompt: MediaPrompt?
+  var mediaError: LocalizedStringResource?
   var sourceLinkRange: NSRange?
   var isTextFocused = false
   var sourceSelection: NSRange?
@@ -40,7 +46,10 @@ public final class CommunityEditorViewModel {
   private(set) var visibleCaret = CGRect.zero
   let suggestions = MentionSuggestionsModel()
   private var entities: [String: CommunityRichText.Entity] = [:]
-  private var document: EditorDocument
+  @ObservationIgnored private var sourceImportAnchor: EditorInsertionAnchor?
+  private var document: EditorDocument {
+    didSet { sourceImportAnchor?.update(from: oldValue.source, to: document.source) }
+  }
   public var markdown: String { document.source }
   @ObservationIgnored private var photoAnchor: EditorInsertionAnchor?
   public private(set) var text = NSAttributedString(string: "") {
@@ -169,14 +178,15 @@ public final class CommunityEditorViewModel {
   public var utf16Count: Int { markdown.utf16.count }
   var characterLimit: Int { Constants.characterLimit }
   public var canPublish: Bool {
-    guard !isImporting, !hasUnfinishedPhotos else { return false }
+    guard !isImporting, !hasUnfinishedPhotos, document.pendingMedia.isEmpty else { return false }
     let value = markdown
     if loadedSourceOnly == false { return Self.isValidPostText(value) }
     return Self.isValidPostText(value) && document.pending.isEmpty
   }
 
   public static func isPublishable(_ source: String) -> Bool {
-    isValidPostText(source) && !PhotoMarkdownCodec.containsPendingPhotos(source)
+    let document = EditorDocument(source)
+    return isValidPostText(source) && document.pending.isEmpty && document.pendingMedia.isEmpty
   }
 
   var canInsertPhoto: Bool { session != nil && !isImporting && !sourceOnly }
@@ -187,10 +197,15 @@ public final class CommunityEditorViewModel {
   }
 
   public func start(session: CommunitySession) {
+    if self.session != session {
+      for upload in uploads.values { upload.setNeeded(false) }
+      uploads.removeAll()
+    }
     self.session = session
     suggestions.start(session)
     ensureLoaded()
     restorePhotos()
+    bindUploads()
   }
 
   public func loadSource(_ value: String) {
@@ -577,6 +592,37 @@ extension CommunityEditorViewModel {
 
   var editorAudio: MediaPlaybackModel? { textView?.audio }
 
+  func importMedia(_ input: EditorMediaInput) async {
+    guard let session, !isImporting else { return }
+    let sourceMode = mode == .source
+    let range = blockSelection(source: sourceMode)
+    if sourceMode { sourceImportAnchor = EditorInsertionAnchor(range) }
+    else { photoAnchor = EditorInsertionAnchor(range) }
+    isImporting = true
+    defer {
+      photoAnchor = nil
+      sourceImportAnchor = nil
+      isImporting = false
+    }
+    do {
+      let file = try await mediaService.stage(input: input, session: session)
+      try Task.checkCancellation()
+      guard self.session == session else { return }
+      if mode == .source || sourceOnly {
+        let target = sourceImportAnchor?.range ?? blockSelection(source: true)
+        insertBlock(.media(file.placeholder), at: target, source: true)
+      } else if let block = MediaAttachment(markdown: file.placeholder) {
+        insertEditableMedia(block, at: photoAnchor?.range ?? selection)
+      }
+    } catch is CancellationError {
+      return
+    } catch EditorMediaError.tooLarge {
+      mediaError = .editorMediaTooLarge
+    } catch {
+      mediaError = .editorMediaInvalid
+    }
+  }
+
   func insertEditableMedia(_ block: MediaAttachment, at range: NSRange) {
     guard valid(range), text.string.isEditorBoundary(NSMaxRange(range)) else { return }
     let caret = NSRange(location: NSMaxRange(range), length: 0)
@@ -684,7 +730,39 @@ extension CommunityEditorViewModel {
   }
 }
 
+extension CommunityEditorViewModel {
+  func bindMedia(_ block: MediaAttachment) {
+    guard let file = EditorMediaFile(block.media) else { return }
+    block.upload = upload(for: file)
+  }
+
+  var pendingMedia: [EditorMediaUpload] {
+    var seen = Set<EditorMediaFile>()
+    return document.pendingMedia.compactMap { item in
+      seen.insert(item.file).inserted ? uploads[item.file] : nil
+    }
+  }
+}
+
 private extension CommunityEditorViewModel {
+  private func upload(for file: EditorMediaFile) -> EditorMediaUpload? {
+    guard let session else { return nil }
+    if let upload = uploads[file] {
+      if upload.published != nil {
+        Task { @MainActor [weak self] in self?.resolveMedia(file) }
+      }
+      return upload
+    }
+    let upload = withDependencies(from: self) {
+      EditorMediaUpload(file: file, session: session) { [weak self] in
+        self?.resolveMedia(file)
+      }
+    }
+    uploads[file] = upload
+    upload.start()
+    return upload
+  }
+
   private func updateTextFonts(in view: PhotoTextArea) {
     EditorTextRuns.enumerate(text) { attributes, range in
       guard attributes[.attachment] == nil else { return }
@@ -780,12 +858,50 @@ private extension CommunityEditorViewModel {
 
   private func ensureLoaded() { if loadedSourceOnly == nil { loadSource(markdown) } }
 
-  private func synchronizeView() {
-    guard let view = textView else { return }
-    isEditing = true
+  private func bindUploads() {
+    if sourceOnly || mode == .source {
+      for item in document.pendingMedia { _ = upload(for: item.file) }
+    }
     EditorTextRuns.enumerate(text) { attrs, _ in
       (attrs[.attachment] as? EditorBlockAttachment)?.model = self
+      if let block = attrs[.attachment] as? MediaAttachment { bindMedia(block) }
     }
+  }
+
+  private func resolveMedia(_ file: EditorMediaFile) {
+    guard let upload = uploads[file], case let .ready(media, markup) = upload.phase else { return }
+    let addresses = document.pendingMedia.filter { $0.file == file }
+    guard !addresses.isEmpty else { return }
+    if mode != .source && !sourceOnly {
+      refresh()
+      return
+    }
+    let source = NSMutableString(string: markdown)
+    let input = sourceTextView?.text == markdown ? sourceTextView : nil
+    let address = media.url.absoluteString.replacingOccurrences(of: "&", with: "&amp;")
+    for item in addresses.reversed() {
+      let start = item.range.location - "<\(file.kind.rawValue) src=\"".utf16.count
+      let whole = NSRange(location: start, length: file.placeholder.utf16.count)
+      let canonical = start >= 0 && NSMaxRange(whole) <= source.length
+        && source.substring(with: whole) == file.placeholder
+      let range = canonical ? whole : item.range
+      let replacement = canonical ? markup : address
+      adjustPrompt(replacing: range, length: replacement.utf16.count)
+      if let current = sourceSelection {
+        sourceSelection = EditorDocument.adjust(
+          current, replacing: range, length: replacement.utf16.count)
+      }
+      source.replaceCharacters(in: range, with: replacement)
+      input?.textStorage.replaceCharacters(in: range, with: replacement)
+    }
+    if let input, let sourceSelection { input.selectedRange = sourceSelection }
+    loadSource(source as String)
+  }
+
+  private func synchronizeView() {
+    bindUploads()
+    guard let view = textView else { return }
+    isEditing = true
     view.attributedText = text
     view.selectedRange = selection
     view.typingAttributes = typingAttributes
@@ -931,6 +1047,10 @@ private extension CommunityEditorViewModel {
   }
 
   private func updateStatus() {
+    if !uploads.isEmpty {
+      let needed = Set(document.pendingMedia.map(\.file))
+      for (file, upload) in uploads { upload.setNeeded(needed.contains(file)) }
+    }
     updateHistoryStatus()
     hasUnfinishedPhotos = photos().contains { !$0.ready }
   }

@@ -5,13 +5,15 @@ import SwiftUI
 import UIKit
 
 @MainActor final class MediaAttachment: BlockAttachment, EditorBlockContent {
-  nonisolated let markdown: String
+  nonisolated private let source: String
+  var upload: EditorMediaUpload?
+  var markdown: String { upload?.published ?? source }
   nonisolated let media: MarkdownMedia
   private weak var renderedView: MediaBlockView?
   private var measuredSize = CGSize.zero
 
   nonisolated init(markdown: String, media: MarkdownMedia) {
-    self.markdown = markdown
+    self.source = markdown
     self.media = media
     super.init(data: nil, ofType: nil)
     allowsTextAttachmentView = true
@@ -35,7 +37,7 @@ import UIKit
 
   override func encode(with coder: NSCoder) {
     super.encode(with: coder)
-    coder.encode(markdown, forKey: "markup")
+    coder.encode(source, forKey: "markup")
   }
 
   var blockView: UIView {
@@ -63,7 +65,7 @@ import UIKit
   private let player: UIViewController
 
   init(block: MediaAttachment, audio: MediaPlaybackModel?) {
-    let content = MarkdownMediaView(media: block.media)
+    let content = EditorMediaView(media: block.media, upload: block.upload)
       .environment(\.markdownAudio, audio)
       .fixedSize(horizontal: false, vertical: true)
       .onGeometryChange(for: CGSize.self) { proxy in

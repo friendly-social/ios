@@ -105,3 +105,193 @@ private actor ImportSelection {
     completion = nil
   }
 }
+
+@MainActor struct MediaImportTests {
+  private let session = CommunitySession(accountID: 7, token: "test", sessionID: "current")
+
+  @Test(arguments: [EditorMediaFile.Kind.video, .audio])
+  func importedFilesKeepTextAndResolveBeforePublishing(kind: EditorMediaFile.Kind) async throws {
+    let file = EditorMediaFile(id: UUID(), kind: kind)
+    let remote = try #require(URL(string: "https://api.getfriend.ly/files/download/12/hash"))
+    let state = MediaTransfer()
+    let model = makeModel(file: file, state: state)
+    model.setSelection(NSRange(location: 2, length: 0))
+    await model.importMedia(.file(remote))
+    #expect(model.mode == .editor)
+    #expect(!model.canPublish)
+    #expect(!CommunityEditorViewModel.isPublishable(model.markdown))
+    #expect(model.markdown.contains(file.placeholder))
+    let position = model.selection
+    await state.finish(remote)
+    try await waitFor { model.canPublish }
+    #expect(model.selection == position)
+    #expect(model.markdown.hasPrefix("AB\n\n<" + kind.rawValue))
+    #expect(model.markdown.hasSuffix("\n\nCD"))
+    #expect(model.markdown.contains(remote.absoluteString))
+    #expect(!model.markdown.contains(EditorMediaFile.prefix))
+    model.undo()
+    #expect(model.markdown == "ABCD")
+    model.redo()
+    #expect(model.markdown.contains(remote.absoluteString))
+    #expect(await state.count == 1)
+  }
+
+  @Test func resolvingSourceMediaPreservesIdenticalCodeSampleAndCaret() async throws {
+    let file = EditorMediaFile(id: UUID(), kind: .video)
+    let remote = try #require(URL(string: "https://example.org/clip.mp4"))
+    let state = MediaTransfer()
+    let sample = "~~~html\n" + file.placeholder + "\n~~~"
+    let source = "# Header\n\n" + file.placeholder + "\n\n" + sample
+    let model = makeModel(file: file, state: state, source: source)
+    model.sourceSelection = NSRange(location: source.utf16.count, length: 0)
+    #expect(!model.canPublish)
+    #expect(CommunityEditorViewModel.isPublishable(sample))
+    await state.finish(remote)
+    try await waitFor { model.canPublish }
+    #expect(model.markdown.hasSuffix(sample))
+    #expect(model.markdown.contains(remote.absoluteString))
+    #expect(model.sourceSelection?.location == model.markdown.utf16.count)
+  }
+
+  @Test func lastRemovalCancelsTheTransferAndUndoRestartsIt() async throws {
+    let file = EditorMediaFile(id: UUID(), kind: .audio)
+    let attempts = Mutex(0)
+    let url = try #require(URL(string: "https://example.org/uploaded.mp3"))
+    let state = withDependencies {
+      $0[EditorMediaService.self].stage = { _, _ in file }
+      $0[EditorMediaService.self].upload = { _, _, _ in
+        let first = attempts.withLock { count in
+          count += 1
+          return count == 1
+        }
+        if first { try await Task.sleep(for: .seconds(30)) }
+        return .init(url: url)
+      }
+    } operation: { CommunityEditorViewModel() }
+    state.start(session: session)
+    await state.importMedia(.file(url))
+    try await waitFor { attempts.withLock { $0 } == 1 }
+    state.undo()
+    #expect(state.markdown.isEmpty)
+    state.redo()
+    try await waitFor { state.canPublish }
+    #expect(state.markdown.contains(url.absoluteString))
+    #expect(attempts.withLock { $0 } == 2)
+  }
+
+  @Test func returningToAnOldPlaceholderUsesAlreadyUploadedFile() async throws {
+    let transfer = MediaTransfer()
+    let file = EditorMediaFile(id: UUID(), kind: .audio)
+    let model = makeModel(file: file, state: transfer, source: file.placeholder)
+    let upload = try #require(model.pendingMedia.first)
+    model.loadSource("Removed")
+    let remote = try #require(URL(string: "https://example.org/song.mp3"))
+    await transfer.finish(remote)
+    try await waitFor { upload.published != nil }
+    model.loadSource(file.placeholder)
+    try await waitFor { model.canPublish }
+    #expect(model.markdown.contains(remote.absoluteString))
+    #expect(await transfer.count == 1)
+  }
+
+  @Test func markdownInsertionTracksChangesWhilePickerReadsFile() async throws {
+    let selection = ImportSelection()
+    let file = EditorMediaFile(id: UUID(), kind: .video)
+    let remote = try #require(URL(string: "https://example.org/clip.mp4"))
+    let model = withDependencies {
+      $0[EditorMediaService.self].stage = { _, _ in
+        _ = await selection.data()
+        return file
+      }
+      $0[EditorMediaService.self].upload = { _, _, _ in .init(url: remote) }
+    } operation: { CommunityEditorViewModel(source: "BeforeAfter") }
+    model.start(session: session)
+    model.mode = .source
+    model.sourceSelection = NSRange(location: 6, length: 0)
+    let task = Task { await model.importMedia(.file(remote)) }
+    await selection.started()
+    model.loadSource("👋 BeforeAfter")
+    await selection.finish()
+    await task.value
+    try await waitFor { model.canPublish }
+    #expect(model.markdown.hasPrefix("👋 Before\n\n<video"))
+    #expect(model.markdown.hasSuffix("\n\nAfter"))
+  }
+
+  @Test func reopeningDraftResumesMediaAndRetriesFailedTransfer() async throws {
+    let file = EditorMediaFile(id: UUID(), kind: .audio)
+    let remote = try #require(
+      URL(string: "https://api.getfriend.ly/files/download/1/audio?name=a.mp3"))
+    let state = MediaTransfer()
+    let model = makeModel(file: file, state: state, source: file.placeholder)
+    let media = try #require(model.text.attribute(
+      .attachment, at: 0, effectiveRange: nil) as? MediaAttachment)
+    let upload = try #require(media.upload)
+    await state.finish(nil)
+    try await waitFor { if case .failed = upload.phase { return true }; return false }
+    #expect(!model.canPublish)
+    upload.start()
+    await state.finish(remote)
+    try await waitFor { model.canPublish }
+    #expect(model.markdown.contains(remote.absoluteString))
+    #expect(await state.count == 2)
+  }
+
+  @Test func removingMediaDuringTransferDoesNotBringItBack() async throws {
+    let file = EditorMediaFile(id: UUID(), kind: .video)
+    let state = MediaTransfer()
+    let url = try #require(URL(string: "https://example.org/video.mp4"))
+    let model = makeModel(file: file, state: state)
+    await model.importMedia(.file(url))
+    let block = try #require(model.text.attribute(
+      .attachment, at: 0, effectiveRange: nil) as? MediaAttachment)
+    let upload = try #require(block.upload)
+    model.undo()
+    await state.finish(url)
+    try await waitFor { upload.published != nil }
+    #expect(model.markdown == "ABCD")
+    #expect(model.canPublish)
+  }
+}
+
+private extension MediaImportTests {
+  private func makeModel(
+    file: EditorMediaFile, state: MediaTransfer, source: String = "ABCD"
+  ) -> CommunityEditorViewModel {
+    let model = withDependencies {
+      $0[EditorMediaService.self].stage = { _, _ in file }
+      $0[EditorMediaService.self].upload = { _, _, progress in
+        progress(.uploading(0.25))
+        return try await .init(url: state.transfer())
+      }
+    } operation: { CommunityEditorViewModel(source: source) }
+    model.start(session: session)
+    return model
+  }
+
+  private func waitFor(_ condition: () -> Bool) async throws {
+    for _ in 0..<100 {
+      if condition() { return }
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(condition())
+  }
+}
+
+private actor MediaTransfer {
+  private var pending: CheckedContinuation<URL?, Never>?
+  private(set) var count = 0
+
+  func transfer() async throws -> URL {
+    count += 1
+    let value = await withCheckedContinuation { pending = $0 }
+    guard let value else { throw EditorMediaError.missing }
+    return value
+  }
+
+  func finish(_ value: URL?) async {
+    for _ in 0..<100 where pending == nil { try? await Task.sleep(for: .milliseconds(10)) }
+    pending?.resume(returning: value)
+    pending = nil
+  }
+}
