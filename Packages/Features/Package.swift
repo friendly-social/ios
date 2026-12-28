@@ -17,6 +17,9 @@ let package = Package(
     .library(name: "AuthApiLive", targets: ["AuthApiLive"]),
     .library(name: "AccountSessionService", targets: ["AccountSessionService"]),
     .library(name: "AuthFeature", targets: ["AuthFeature"]),
+    .library(name: "AudioPlayerFeature", targets: ["AudioPlayerFeature"]),
+    .library(name: "SyntaxHighlightingService", targets: ["SyntaxHighlightingService"]),
+    .library(name: "SyntaxHighlightingServiceLive", targets: ["SyntaxHighlightingServiceLive"]),
     .library(name: "CommunityMarkdownFeature", targets: ["CommunityMarkdownFeature"]),
     .library(name: "CommunityMarkdownService", targets: ["CommunityMarkdownService"]),
     .library(name: "CommunityEditorFeature", targets: ["CommunityEditorFeature"]),
@@ -67,10 +70,12 @@ let package = Package(
     .library(name: "QRPhotoImportService", targets: ["QRPhotoImportService"]),
     .library(name: "QRSessionService", targets: ["QRSessionService"]),
     .library(name: "SignUpFeature", targets: ["SignUpFeature"]),
+    .library(name: "VideoPlayerFeature", targets: ["VideoPlayerFeature"]),
   ],
   dependencies: [
     .package(path: "../Domain"),
     .package(path: "../Infrastructure"),
+    .package(url: "https://github.com/CreatureSurvive/SwiftHighlight.git", exact: "1.0.0"),
     .package(url: "https://github.com/dagronf/QRCode", exact: "27.12.0"),
     .package(
       url: "https://github.com/firebase/firebase-ios-sdk.git",
@@ -441,6 +446,93 @@ let package = Package(
     .target(
       name: "PhotoViewerFeature",
       resources: [.process("Resources")]
+    ),
+    .target(
+      name: "MediaSessionService",
+      dependencies: [.product(name: "Dependencies", package: "swift-dependencies")]
+    ),
+    .target(
+      name: "MediaSessionServiceLive",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        "MediaSessionService",
+      ]
+    ),
+    .target(
+      name: "VideoPlaybackService",
+      dependencies: [.product(name: "Dependencies", package: "swift-dependencies")]
+    ),
+    .target(
+      name: "VideoPlaybackServiceLive",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        "MediaSessionService",
+        "VideoPlaybackService",
+      ]
+    ),
+    .target(
+      name: "VideoPlayerFeature",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        "AudioPlayerFeature",
+        "CommunityMarkdownService",
+        "VideoPlaybackService",
+        "VideoThumbnailService",
+      ],
+      resources: [.process("Resources")]
+    ),
+    .target(
+      name: "VideoThumbnailService",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesMacros", package: "swift-dependencies"),
+      ]
+    ),
+    .target(
+      name: "VideoThumbnailServiceLive",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "Nuke", package: "Nuke"),
+        "VideoThumbnailService",
+      ]
+    ),
+    .target(
+      name: "AudioPlaybackService",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+      ]
+    ),
+    .target(
+      name: "AudioPlaybackServiceLive",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        "AudioPlaybackService",
+        "MediaSessionService",
+      ]
+    ),
+    .target(
+      name: "AudioPlayerFeature",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        "AudioPlaybackService",
+        "CommunityMarkdownService",
+      ],
+      resources: [.process("Resources")]
+    ),
+    .target(
+      name: "SyntaxHighlightingService",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesMacros", package: "swift-dependencies"),
+      ]
+    ),
+    .target(
+      name: "SyntaxHighlightingServiceLive",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "SwiftHighlight", package: "SwiftHighlight"),
+        "SyntaxHighlightingService",
+      ]
     ),
     .target(
       name: "CommunityMarkdownFeature",
@@ -879,6 +971,7 @@ let package = Package(
         "ActivityApiLive",
         "ActivityServiceLive",
         "AddFriendServiceLive",
+        "AudioPlaybackServiceLive",
         "AuthApiLive",
         "CameraPermissionServiceLive",
         "CommunityApiLive",
@@ -894,6 +987,7 @@ let package = Package(
         "FriendAccessServiceLive",
         "FriendsApiLive",
         "InvitationServiceLive",
+        "MediaSessionServiceLive",
         "NotificationDetailsApiLive",
         "NotificationOpeningServiceLive",
         "PostTranslationServiceLive",
@@ -905,6 +999,9 @@ let package = Package(
         "PushTokenRegistrationServiceLive",
         "QRPhotoImportServiceLive",
         "QRSessionServiceLive",
+        "SyntaxHighlightingServiceLive",
+        "VideoPlaybackServiceLive",
+        "VideoThumbnailServiceLive",
       ]
     ),
     .testTarget(
@@ -1072,10 +1169,14 @@ let package = Package(
     .testTarget(
       name: "CommunityMarkdownFeatureTests",
       dependencies: [
+        "AudioPlayerFeature",
         "CommunityMarkdownFeature",
         "CommunityMarkdownService",
         "FriendlyUIKit",
         "PhotoViewerFeature",
+        "SyntaxHighlightingService",
+        "SyntaxHighlightingServiceLive",
+        "VideoPlayerFeature",
       ]
     ),
   ]

@@ -1,6 +1,9 @@
 import AccountSessionServiceLive
 import AccountStorageServiceLive
+import ActivityApiLive
+import ActivityServiceLive
 import AddFriendServiceLive
+import AudioPlaybackServiceLive
 import AuthApiLive
 import CameraPermissionServiceLive
 import CommunityApiLive
@@ -17,6 +20,7 @@ import FriendAccessServiceLive
 import FriendsApiLive
 import ImageServiceLive
 import InvitationServiceLive
+import MediaSessionServiceLive
 import NetworkingLive
 import NotificationDetailsApiLive
 import NotificationOpeningServiceLive
@@ -30,3 +34,6 @@ import PushTokenRegistrationServiceLive
 import QRPhotoImportServiceLive
 import QRSessionServiceLive
 import StorageServiceLive
+import SyntaxHighlightingServiceLive
+import VideoPlaybackServiceLive
+import VideoThumbnailServiceLive
