@@ -35,6 +35,14 @@ public struct CommunityApiLive: Sendable {
     }
   }
 
+  func share(post: PostDescriptor, credentials: CommunityCredentials) async throws {
+    try await shareAction("share", post: post, credentials: credentials)
+  }
+
+  func unshare(post: PostDescriptor, credentials: CommunityCredentials) async throws {
+    try await shareAction("unshare", post: post, credentials: credentials)
+  }
+
   public func edit(
     id: Int64,
     text: CommunityRichText,
@@ -129,6 +137,15 @@ private extension CommunityApiLive {
     default:
       Self.logger.error("Unexpected post decoding error")
     }
+  }
+
+  private func shareAction(
+    _ action: String, post: PostDescriptor, credentials: CommunityCredentials
+  ) async throws {
+    let request = request(
+      path: "community/\(post.id)/\(post.accessHash)/\(action)", method: .post,
+      credentials: credentials)
+    try await mutate(request)
   }
 
   private func mutate(_ request: HTTPClient.Request) async throws {

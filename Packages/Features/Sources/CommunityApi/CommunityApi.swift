@@ -22,6 +22,14 @@ public struct CommunityApi: Sendable {
     _ credentials: CommunityCredentials
   ) async throws -> CommunityPage
   public var details: @Sendable (PostDescriptor, CommunityCredentials) async throws -> CommunityPostDetails
+  public var share: @Sendable (
+    _ post: PostDescriptor,
+    _ credentials: CommunityCredentials
+  ) async throws -> Void
+  public var unshare: @Sendable (
+    _ post: PostDescriptor,
+    _ credentials: CommunityCredentials
+  ) async throws -> Void
   public var markRead: @Sendable (PostDescriptor, CommunityCredentials) async throws -> Void
   public var replies: @Sendable (PostDescriptor, String, CommunityCredentials) async throws -> CommunityReplyPage
 }

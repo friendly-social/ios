@@ -48,6 +48,13 @@ struct CommunityServiceLive: Sendable {
     try await perform { try await api.details(descriptor, $0) }
   }
 
+  func share(_ post: PostDescriptor, shared: Bool) async throws {
+    try await perform { credentials in
+      if shared { try await api.share(post: post, credentials: credentials) }
+      else { try await api.unshare(post: post, credentials: credentials) }
+    }
+  }
+
   func markRead(_ descriptor: PostDescriptor) async throws {
     try await perform { try await api.markRead(descriptor, $0) }
   }

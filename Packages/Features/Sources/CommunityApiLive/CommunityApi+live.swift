@@ -25,6 +25,8 @@ extension CommunityApi {
         )
       },
       details: { try await live.details($0, credentials: $1) },
+      share: { try await live.share(post: $0, credentials: $1) },
+      unshare: { try await live.unshare(post: $0, credentials: $1) },
       markRead: { try await live.markRead($0, credentials: $1) },
       replies: { try await live.replies(to: $0, cursor: $1, credentials: $2) }
     )

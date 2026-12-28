@@ -12,6 +12,8 @@ extension CommunityService {
       delete: { try await live.delete($0) },
       reply: { try await live.reply($0, $1) },
       details: { try await live.details($0) },
+      share: { try await live.share($0, shared: true) },
+      unshare: { try await live.share($0, shared: false) },
       markRead: { try await live.markRead($0) },
       replies: { try await live.replies($0, $1) }
     )

@@ -6,7 +6,7 @@ struct CommunityPostResponse: Decodable {
   let post: CommunityPost
 
   private enum CodingKeys: String, CodingKey {
-    case id, accessHash, type, rich, owner, edited, instant, replyPreviews
+    case id, accessHash, type, rich, owner, edited, instant, replyPreviews, sharedBy
     case isPrivate = "private"
     case newUnreadID = "newUnreadId"
   }
@@ -39,7 +39,8 @@ struct CommunityPostResponse: Decodable {
         date: date,
         edited: try values.decode(Bool.self, forKey: .edited),
         newUnreadID: unread,
-        replyPreviews: replyPreviews
+        replyPreviews: replyPreviews,
+        sharedBy: try values.decodeIfPresent([CommunityPost.Owner].self, forKey: .sharedBy) ?? []
       ))
     case "deleted":
       post = .deleted(.init(

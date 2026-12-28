@@ -22,6 +22,8 @@ public struct CommunityService: Sendable {
     _ rich: CommunityRichText
   ) async throws -> PostDescriptor = { _, _ in throw CommunityError.unavailable }
   public var details: @Sendable (PostDescriptor) async throws -> CommunityPostDetails = { _ in throw CommunityError.unavailable }
+  public var share: @Sendable (_ post: PostDescriptor) async throws -> Void
+  public var unshare: @Sendable (_ post: PostDescriptor) async throws -> Void
   public var markRead: @Sendable (PostDescriptor) async throws -> Void = { _ in throw CommunityError.unavailable }
   public var replies: @Sendable (PostDescriptor, String) async throws -> CommunityReplyPage = { _, _ in throw CommunityError.unavailable }
 }
@@ -124,6 +126,7 @@ public enum CommunityPost: Sendable, Equatable, Identifiable {
     public var edited: Bool
     public var newUnreadID: Int64?
     public let replyPreviews: [Owner]
+    public var sharedBy: [Owner]
 
     public init(
       descriptor: PostDescriptor,
@@ -153,7 +156,8 @@ public enum CommunityPost: Sendable, Equatable, Identifiable {
       date: Date,
       edited: Bool,
       newUnreadID: Int64? = nil,
-      replyPreviews: [Owner] = []
+      replyPreviews: [Owner] = [],
+      sharedBy: [Owner] = []
     ) {
       self.descriptor = descriptor
       self.rich = rich
@@ -163,6 +167,7 @@ public enum CommunityPost: Sendable, Equatable, Identifiable {
       self.edited = edited
       self.newUnreadID = newUnreadID
       self.replyPreviews = replyPreviews
+      self.sharedBy = sharedBy
     }
   }
 
