@@ -2,6 +2,57 @@
   "sourceLanguage": "en",
   "version": "1.1",
   "strings": {
+    "activity.markAllRead": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mark all as read"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прочитать всё"
+          }
+        }
+      }
+    },
+    "activity.markAllError": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t mark all activity as read."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось отметить всю активность прочитанной."
+          }
+        }
+      }
+    },
+    "activity.actions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activity actions"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Действия с активностью"
+          }
+        }
+      }
+    },
     "activity.notificationsDisabledMessage": {
       "extractionState": "manual",
       "localizations": {

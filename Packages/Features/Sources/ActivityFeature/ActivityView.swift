@@ -18,6 +18,16 @@ public struct ActivityView: View {
       .background(Constants.background)
       .navigationTitle(.activityTitle)
       .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .topBarTrailing) {
+          Menu {
+            Button(.activityMarkAllRead) { Task { await model.markAllRead() } }
+              .disabled(model.isMarkingAllRead)
+          } label: {
+            Label(.activityActions, systemImage: Constants.actions)
+          }
+        }
+      }
       .task { await model.start() }
       .task(id: scenePhase == .active) {
         if scenePhase == .active { await model.refreshNotificationAuthorization() }
@@ -77,6 +87,7 @@ private extension ActivityView {
             .listRowBackground(Color.clear)
         }
       }
+      if model.markAllFailed { Text(.activityMarkAllError).foregroundStyle(.secondary) }
       if model.events.isEmpty { emptyRow(availableHeight: availableHeight) }
       else { activitySections() }
     }
@@ -143,6 +154,7 @@ private extension ActivityView {
 }
 
 private enum Constants {
+  static let actions = "ellipsis"
   static let empty = "bell"
   static let error = "wifi.exclamationmark"
   static let foreground = Color.primary

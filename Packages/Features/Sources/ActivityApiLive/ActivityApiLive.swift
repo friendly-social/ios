@@ -24,6 +24,10 @@ struct ActivityApiLive: Sendable {
     _ = try await perform(path: "activity/unreads/acknowledge", method: .post, credentials: credentials)
   }
 
+  func markAllRead(credentials: ActivityCredentials) async throws {
+    _ = try await perform(path: "activity/read/all", method: .post, credentials: credentials)
+  }
+
   func markRead(id: Int64, credentials: ActivityCredentials) async throws {
     _ = try await perform(path: "activity/read/\(id)", method: .post, credentials: credentials)
   }

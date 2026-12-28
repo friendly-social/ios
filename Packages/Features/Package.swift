@@ -101,6 +101,7 @@ let package = Package(
         .product(name: "Networking", package: "Infrastructure"),
         "ActivityApi",
         "ActivityService",
+        "CommunityRichTextCoding",
         "CommunityService",
       ]
     ),
