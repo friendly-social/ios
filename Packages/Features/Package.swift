@@ -46,6 +46,7 @@ let package = Package(
     .library(name: "FriendsApi", targets: ["FriendsApi"]),
     .library(name: "FriendsApiLive", targets: ["FriendsApiLive"]),
     .library(name: "FriendlyUIKit", targets: ["FriendlyUIKit"]),
+    .library(name: "LinkEditorFeature", targets: ["LinkEditorFeature"]),
     .library(name: "LiveDependencies", targets: ["LiveDependencies"]),
     .library(name: "NotificationDetailsApi", targets: ["NotificationDetailsApi"]),
     .library(name: "NotificationDetailsApiLive", targets: ["NotificationDetailsApiLive"]),
@@ -93,6 +94,11 @@ let package = Package(
     .package(url: "https://github.com/tevelee/SwiftUI-Flow", exact: "3.1.0"),
   ],
   targets: [
+    .target(
+      name: "LinkEditorFeature",
+      dependencies: ["CommunityMarkdownService"],
+      resources: [.process("Resources")]
+    ),
     .target(
       name: "ActivityApi",
       dependencies: [
@@ -299,6 +305,7 @@ let package = Package(
       dependencies: [
         .product(name: "Dependencies", package: "swift-dependencies"),
         "EmailAuthService",
+        "FriendlyUIKit",
       ],
       resources: [
         .process("Resources"),
@@ -587,6 +594,7 @@ let package = Package(
         "CommunityProfileService",
         "CommunityService",
         "FriendlyUIKit",
+        "LinkEditorFeature",
       ],
       resources: [
         .process("Resources"),
@@ -1211,6 +1219,7 @@ let package = Package(
         "CommunityService",
         "FilesApi",
         "FilesApiLive",
+        "LinkEditorFeature",
         "MediaFileService",
       ]
     ),

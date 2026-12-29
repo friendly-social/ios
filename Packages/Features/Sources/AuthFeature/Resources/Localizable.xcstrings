@@ -392,6 +392,23 @@
         }
       }
     },
+    "email_binding_prompt_hint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep access to your account and sign in on other devices"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохраните доступ к аккаунту и входите с других устройств"
+          }
+        }
+      }
+    },
     "email_binding_request_failed" : {
       "extractionState" : "manual",
       "localizations" : {

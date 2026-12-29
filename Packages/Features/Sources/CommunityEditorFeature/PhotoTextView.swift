@@ -60,7 +60,7 @@ struct PhotoTextView: UIViewRepresentable {
     uiView.textDropDelegate = nil
     uiView.delegate = nil
     uiView.pasteDelegate = nil
-    coordinator.model.detach(uiView)
+    coordinator.model.detach(from: uiView)
   }
 
   final class Coordinator: NSObject, UITextViewDelegate {

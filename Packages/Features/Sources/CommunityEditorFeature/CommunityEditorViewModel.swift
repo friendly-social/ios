@@ -4,6 +4,7 @@ import CommunityProfileService
 import CommunityService
 import Dependencies
 import Foundation
+import LinkEditorFeature
 import Observation
 import PhotosUI
 import Sharing
@@ -16,11 +17,6 @@ public final class CommunityEditorViewModel {
   public typealias Format = EditorTextFormat
   public enum FormatState { case on, off, mixed }
   enum PhotoPosition { case start, afterParagraph, end }
-  struct LinkEdit {
-    let range: NSRange
-    let originalURL: URL?
-    let title: String
-  }
 
   enum Mode { case editor, source }
 
@@ -35,8 +31,24 @@ public final class CommunityEditorViewModel {
 
   @ObservationIgnored @Dependency(EditorMediaService.self) private var mediaService
   @ObservationIgnored private var uploads: [EditorMediaFile: EditorMediaUpload] = [:]
-  enum Destination { case videoLibrary, files }
-  var destination: Destination?
+  enum MediaPicker { case videoLibrary, files }
+
+  private enum Destination {
+    case picker(MediaPicker)
+    case link(LinkEditorViewModel)
+  }
+
+  private var destination: Destination?
+  var mediaPicker: MediaPicker? {
+    get {
+      guard case let .picker(picker) = destination else { return nil }
+      return picker
+    }
+    set {
+      if let newValue { destination = .picker(newValue) }
+      else if case .picker = destination { destination = nil }
+    }
+  }
   var mediaPrompt: MediaPrompt?
   var mediaError: LocalizedStringResource?
   var sourceLinkRange: NSRange?
@@ -64,7 +76,6 @@ public final class CommunityEditorViewModel {
   public private(set) var isImporting = false
   public private(set) var photoError: LocalizedStringResource?
   var linkAddress = "https://"
-  private(set) var linkEdit: LinkEdit?
   @ObservationIgnored private let photoCollection = EditorPhotoCollection()
   @ObservationIgnored private var uploadObservation: ObserveToken?
   @ObservationIgnored private var session: CommunitySession?
@@ -176,6 +187,7 @@ public final class CommunityEditorViewModel {
     loadedSourceOnly ?? requiresSourceEditing
   }
   public var utf16Count: Int { markdown.utf16.count }
+  var showsCharacterCount: Bool { utf16Count >= Constants.counterThreshold }
   var characterLimit: Int { Constants.characterLimit }
   public var canPublish: Bool {
     guard !isImporting, !hasUnfinishedPhotos, document.pendingMedia.isEmpty else { return false }
@@ -184,13 +196,21 @@ public final class CommunityEditorViewModel {
     return Self.isValidPostText(value) && document.pending.isEmpty
   }
 
+  var linkEditor: LinkEditorViewModel? {
+    if case let .link(editor) = destination { return editor }
+    return nil
+  }
+
   public static func isPublishable(_ source: String) -> Bool {
     let document = EditorDocument(source)
     return isValidPostText(source) && document.pending.isEmpty && document.pendingMedia.isEmpty
   }
 
   var canInsertPhoto: Bool { session != nil && !isImporting && !sourceOnly }
-  var canSaveLink: Bool { EditorLink.url(from: linkAddress.trimmingCharacters(in: .whitespacesAndNewlines)) != nil }
+  var canSaveLink: Bool {
+    EditorLink.url(from: linkAddress.trimmingCharacters(in: .whitespacesAndNewlines)) != nil
+  }
+
   var isLinkSelected: Bool {
     _ = selectionVersion
     return selectedLink != nil
@@ -282,8 +302,8 @@ public final class CommunityEditorViewModel {
     restorePhotos()
   }
 
-  func detach(_ view: PhotoTextArea) {
-    guard view === textView else { return }
+  func detach(from view: PhotoTextArea) {
+    guard textView === view else { return }
     detach()
   }
 
@@ -412,27 +432,31 @@ public final class CommunityEditorViewModel {
     ensureLoaded()
     if let link = selectedLink { beginLinkEditing(in: link.range, url: link.url) }
     else {
-      linkAddress = "https://"
-      let title = (text.string as NSString).substring(with: selection)
-      linkEdit = .init(range: selection, originalURL: nil, title: title)
+      presentLink(
+        .init(
+          range: selection,
+          originalURL: nil,
+          title: (text.string as NSString).substring(with: selection)
+        )
+      )
     }
   }
 
   func beginLinkEditing(in range: NSRange, url: URL) {
     guard valid(range) else { return }
     setSelection(range)
-    linkAddress = url.absoluteString
-    linkEdit = .init(range: range, originalURL: url, title: (text.string as NSString).substring(with: range))
+    presentLink(
+      .init(
+        range: range,
+        originalURL: url,
+        title: (text.string as NSString).substring(with: range)
+      )
+    )
   }
 
-  func cancelLinkEditing() { linkEdit = nil }
-
-  func saveLink(_ draft: LinkEdit) {
-    guard let url = EditorLink.url(from: linkAddress.trimmingCharacters(in: .whitespacesAndNewlines)) else { return }
-    updateLink(draft, url: url)
+  func cancelLinkEditing() {
+    if case .link = destination { destination = nil }
   }
-
-  func removeLink(_ draft: LinkEdit) { updateLink(draft, url: nil) }
 
   func importPhotos(_ items: [PhotosPickerItem]) async {
     guard let session, !isImporting else { return }
@@ -843,6 +867,20 @@ private extension CommunityEditorViewModel {
     return String(id)
   }
 
+  private struct LinkEdit {
+    let range: NSRange
+    let originalURL: URL?
+    let title: String
+  }
+
+  private func presentLink(_ draft: LinkEdit) {
+    let editor = LinkEditorViewModel(
+      address: draft.originalURL?.absoluteString ?? "",
+      context: draft.title.isEmpty ? nil : draft.title
+    ) { [weak self] url in self?.updateLink(draft, url: url) }
+    destination = .link(editor)
+  }
+
   private func normalizeTypingAttributes(in view: PhotoTextArea) {
     var attributes = view.typingAttributes
     let bits = EditorTextAttributes.formatBits(in: attributes)
@@ -1068,5 +1106,6 @@ private extension CommunityEditorViewModel {
 
 private enum Constants {
   static let characterLimit = 10_240
+  static let counterThreshold = 10_000
   static let lineFeed: unichar = 10
 }

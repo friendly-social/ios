@@ -1,6 +1,7 @@
 import CommunityMarkdownFeature
 import CommunityMarkdownService
 import Foundation
+import LinkEditorFeature
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -10,7 +11,6 @@ public struct CommunityEditorView: View {
   private let autofocus: Bool
   private typealias Mode = CommunityEditorViewModel.Mode
   private var mode: Mode { viewModel.mode }
-  @Environment(\.openURL) private var openURL
   @State private var pickedMovie: PhotosPickerItem?
   @State private var pickedFile: URL?
   @State private var pickedPhotos: [PhotosPickerItem] = []
@@ -45,19 +45,15 @@ private extension CommunityEditorView {
       .alert(.editorPhotoImportError, isPresented: photoErrorPresented) {
         Button(.commonOk, role: .cancel, action: viewModel.dismissPhotoError)
       }
-      .alert(.editorLink, isPresented: linkEditorPresented, presenting: viewModel.linkEdit) { draft in
-        linkEditorActions(draft)
-      } message: { draft in
-        if draft.title.isEmpty { Text(.editorLinkHint) } else { Text(verbatim: draft.title) }
-      }
+      .linkEditor(viewModel.linkEditor, onDismiss: viewModel.cancelLinkEditing)
   }
 
-  private func presented(_ item: CommunityEditorViewModel.Destination) -> Binding<Bool> {
+  private func presented(_ item: CommunityEditorViewModel.MediaPicker) -> Binding<Bool> {
     Binding(
-      get: { viewModel.destination == item },
+      get: { viewModel.mediaPicker == item },
       set: { presented in
-        if presented { viewModel.destination = item }
-        else if viewModel.destination == item { viewModel.destination = nil }
+        if presented { viewModel.mediaPicker = item }
+        else if viewModel.mediaPicker == item { viewModel.mediaPicker = nil }
       }
     )
   }
@@ -121,7 +117,7 @@ private extension CommunityEditorView {
 
   @ViewBuilder
   private func characterCountView() -> some View {
-    if viewModel.utf16Count >= Constants.counterThreshold {
+    if viewModel.showsCharacterCount {
       Text(.editorCharacterCount(viewModel.utf16Count, viewModel.characterLimit))
         .font(.caption.monospacedDigit())
         .foregroundStyle(
@@ -148,10 +144,6 @@ private extension CommunityEditorView {
     Binding(get: { viewModel.photoError != nil }, set: { if !$0 { viewModel.dismissPhotoError() } })
   }
 
-  private var linkEditorPresented: Binding<Bool> {
-    Binding(get: { viewModel.linkEdit != nil }, set: { if !$0 { viewModel.cancelLinkEditing() } })
-  }
-
   @ViewBuilder
   private func mediaActions(_ prompt: CommunityEditorViewModel.MediaPrompt) -> some View {
     @Bindable var prompt = prompt
@@ -166,18 +158,6 @@ private extension CommunityEditorView {
       .keyboardType(.URL)
       .textInputAutocapitalization(.never)
       .autocorrectionDisabled()
-  }
-
-  @ViewBuilder
-  private func linkEditorActions(_ draft: CommunityEditorViewModel.LinkEdit) -> some View {
-    addressField($viewModel.linkAddress)
-    Button(.editorApply) { viewModel.saveLink(draft) }
-      .disabled(!viewModel.canSaveLink)
-    if let url = draft.originalURL {
-      Button(.editorOpenLink) { openURL(url) }
-      Button(.editorRemoveLink, role: .destructive) { viewModel.removeLink(draft) }
-    }
-    Button(.commonCancel, role: .cancel, action: viewModel.cancelLinkEditing)
   }
 
   private func formattingBar() -> some View {
@@ -401,9 +381,9 @@ private extension CommunityEditorView {
     Menu {
       Section {
         Button(.editorMediaLibrary, systemImage: Constants.videoLibrary) {
-          viewModel.destination = .videoLibrary
+          viewModel.mediaPicker = .videoLibrary
         }
-        Button(.editorMediaFile, systemImage: Constants.folder) { viewModel.destination = .files }
+        Button(.editorMediaFile, systemImage: Constants.folder) { viewModel.mediaPicker = .files }
       }
       .disabled(viewModel.isImporting)
       Button(.editorVideoLink, systemImage: Constants.video) { viewModel.prompt(for: .video) }
@@ -531,7 +511,6 @@ private enum Constants {
   static let primary = Color.primary
   static let secondary = Color.secondary
   static let error = Color.red
-  static let counterThreshold = 4000
   static let link = "link"
   static let undo = "arrow.uturn.backward"
   static let redo = "arrow.uturn.forward"

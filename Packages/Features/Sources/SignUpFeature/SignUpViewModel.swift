@@ -143,7 +143,7 @@ class SignUpViewModel {
             }
             return false
         }
-        if nickname.count > Nickname.maxLength {
+        if nickname.utf16.count > Nickname.maxLength {
             if reason == .signUp {
                 error = .nicknameMaxLength
             }
@@ -179,7 +179,7 @@ class SignUpViewModel {
             return true
         }
         if socialLink.isEmpty { return true }
-        if socialLink.count > SocialLink.maxLength {
+        if socialLink.utf16.count > SocialLink.maxLength {
             if reason == .signUp {
                 error = .socialLinkMaxLength
             }
