@@ -7,6 +7,8 @@ struct PhotoTextView: UIViewRepresentable {
   @Environment(\.markdownAudio) private var audio
   let model: CommunityEditorViewModel
   let autofocus: Bool
+  var maximumHeight: CGFloat?
+  var isActive = true
   var compact = false
   var suggestionHeight: CGFloat = 0
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -16,10 +18,11 @@ struct PhotoTextView: UIViewRepresentable {
     context.coordinator.dynamicTypeSize = dynamicTypeSize
     view.autofocus = autofocus
     view.font = .preferredFont(forTextStyle: .body)
-    view.backgroundColor = compact ? .clear : .systemBackground
+    let borderless = compact || maximumHeight != nil
+    view.backgroundColor = borderless ? .clear : .systemBackground
     view.adjustsFontForContentSizeCategory = true
-    view.textContainerInset = compact ? .zero : Constants.editorInsets
-    if compact { view.textContainer.lineFragmentPadding = 0 }
+    view.textContainerInset = borderless ? .zero : Constants.editorInsets
+    if borderless { view.textContainer.lineFragmentPadding = 0 }
     view.delegate = context.coordinator
     if !compact {
       view.textDragDelegate = context.coordinator
@@ -29,12 +32,14 @@ struct PhotoTextView: UIViewRepresentable {
     view.accessibilityIdentifier = "community.richEditor"
     view.accessibilityLabel = String(localized: .editorAccessibilityLabel)
     view.audio = audio
-    model.attach(view)
+    if isActive { model.attach(view) }
     view.photoClipboard.compact = compact
     return view
   }
 
   func updateUIView(_ uiView: PhotoTextArea, context: Context) {
+    uiView.isUserInteractionEnabled = isActive
+    if isActive { model.attach(uiView) }
     if !compact { uiView.reserveSpaceBelowCaret(forSuggestions: suggestionHeight) }
     guard context.coordinator.dynamicTypeSize != dynamicTypeSize else { return }
     context.coordinator.dynamicTypeSize = dynamicTypeSize
@@ -46,10 +51,11 @@ struct PhotoTextView: UIViewRepresentable {
     uiView: PhotoTextArea,
     context: Context
   ) -> CGSize? {
-    guard compact, let width = proposal.width, width > 0 else { return nil }
+    guard compact || maximumHeight != nil, let width = proposal.width,
+      width.isFinite, width > 0 else { return nil }
     let fitting = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
     let lineHeight = UIFont.preferredFont(forTextStyle: .body).lineHeight
-    let height = min(fitting.height, ceil(lineHeight * Constants.replyLines))
+    let height = min(fitting.height, maximumHeight ?? ceil(lineHeight * Constants.replyLines))
     return CGSize(width: width, height: height)
   }
 

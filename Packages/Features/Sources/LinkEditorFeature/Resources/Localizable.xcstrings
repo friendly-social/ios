@@ -136,6 +136,23 @@
           }
         }
       }
+    },
+    "link_editor_too_long %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use up to %lld characters for this link."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка должна содержать не больше %lld символов."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

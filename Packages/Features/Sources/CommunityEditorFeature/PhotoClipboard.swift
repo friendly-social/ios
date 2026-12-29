@@ -62,6 +62,7 @@ import UniformTypeIdentifiers
   ) -> NSAttributedString {
     let result = NSMutableAttributedString(string: "")
     strings.forEach { result.append($0) }
+    if model?.allowsPhotos == false { return textWithoutAttachments(result) }
     if compact { return compactText(result) }
     normalizeAttachments(in: result)
     guard let view else { return result }
@@ -74,6 +75,17 @@ import UniformTypeIdentifiers
 }
 
 private extension PhotoClipboard {
+  private func textWithoutAttachments(_ input: NSAttributedString) -> NSAttributedString {
+    let result = NSMutableAttributedString(string: "")
+    let source = input.string as NSString
+    EditorTextRuns.enumerate(input) { attributes, range in
+      guard attributes[.attachment] == nil else { return }
+      let text = source.substring(with: range)
+      result.append(NSAttributedString(string: text, attributes: attributes))
+    }
+    return result
+  }
+
   private func formattedText(_ text: NSAttributedString) -> (type: UTType, data: Data)? {
     let export = NSMutableAttributedString(string: "")
     EditorTextRuns.enumerate(text) { attributes, range in

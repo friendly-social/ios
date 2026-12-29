@@ -60,8 +60,15 @@ public final class CommunityEditorViewModel {
   private var entities: [String: CommunityRichText.Entity] = [:]
   @ObservationIgnored private var sourceImportAnchor: EditorInsertionAnchor?
   private var document: EditorDocument {
-    didSet { sourceImportAnchor?.update(from: oldValue.source, to: document.source) }
+    didSet {
+      sourceImportAnchor?.update(from: oldValue.source, to: document.source)
+      if oldValue.source != document.source { onChange?() }
+    }
   }
+  @ObservationIgnored public var onChange: (() -> Void)?
+  let characterLimit: Int
+  let allowsPhotos: Bool
+  private let counterThreshold: Int
   public var markdown: String { document.source }
   @ObservationIgnored private var photoAnchor: EditorInsertionAnchor?
   public private(set) var text = NSAttributedString(string: "") {
@@ -91,9 +98,21 @@ public final class CommunityEditorViewModel {
     editorHistory.manager(for: textView, block: activeBlock)
   }
 
-  public init(source: String = "") { document = EditorDocument(source) }
+  public convenience init(source: String = "") {
+    self.init(rich: .init(markdown: source, entities: [:]))
+  }
+
+  public init(source: String, characterLimit: Int, allowsPhotos: Bool) {
+    document = EditorDocument(source)
+    self.characterLimit = characterLimit
+    self.allowsPhotos = allowsPhotos
+    counterThreshold = 0
+  }
 
   public init(rich: CommunityRichText) {
+    characterLimit = Constants.characterLimit
+    counterThreshold = Constants.counterThreshold
+    allowsPhotos = true
     document = EditorDocument(rich.markdown)
     entities = rich.entities
   }
@@ -187,13 +206,18 @@ public final class CommunityEditorViewModel {
     loadedSourceOnly ?? requiresSourceEditing
   }
   public var utf16Count: Int { markdown.utf16.count }
-  var showsCharacterCount: Bool { utf16Count >= Constants.counterThreshold }
-  var characterLimit: Int { Constants.characterLimit }
+  var showsCharacterCount: Bool { utf16Count >= counterThreshold }
+  var isOverCharacterLimit: Bool { utf16Count > characterLimit }
+  var canEditInline: Bool { !sourceOnly && !text.containsEditorAttachment }
+  var inlinePreview: MarkdownDocument? {
+    previewDocument.map { MarkdownExcerpt(document: $0).document }
+  }
+
   public var canPublish: Bool {
     guard !isImporting, !hasUnfinishedPhotos, document.pendingMedia.isEmpty else { return false }
     let value = markdown
-    if loadedSourceOnly == false { return Self.isValidPostText(value) }
-    return Self.isValidPostText(value) && document.pending.isEmpty
+    if loadedSourceOnly == false { return Self.isValidPostText(value, limit: characterLimit) }
+    return Self.isValidPostText(value, limit: characterLimit) && document.pending.isEmpty
   }
 
   var linkEditor: LinkEditorViewModel? {
@@ -206,7 +230,7 @@ public final class CommunityEditorViewModel {
     return isValidPostText(source) && document.pending.isEmpty && document.pendingMedia.isEmpty
   }
 
-  var canInsertPhoto: Bool { session != nil && !isImporting && !sourceOnly }
+  var canInsertPhoto: Bool { allowsPhotos && session != nil && !isImporting && !sourceOnly }
   var canSaveLink: Bool {
     EditorLink.url(from: linkAddress.trimmingCharacters(in: .whitespacesAndNewlines)) != nil
   }
@@ -289,6 +313,7 @@ public final class CommunityEditorViewModel {
   }
 
   func attach(_ view: PhotoTextArea) {
+    guard textView !== view else { return }
     ensureLoaded()
     textView = view
     photoCollection.view = view
@@ -459,7 +484,7 @@ public final class CommunityEditorViewModel {
   }
 
   func importPhotos(_ items: [PhotosPickerItem]) async {
-    guard let session, !isImporting else { return }
+    guard allowsPhotos, let session, !isImporting else { return }
     ensureLoaded()
     photoAnchor = EditorInsertionAnchor(selection)
     isImporting = true
@@ -617,7 +642,7 @@ extension CommunityEditorViewModel {
   var editorAudio: MediaPlaybackModel? { textView?.audio }
 
   func importMedia(_ input: EditorMediaInput) async {
-    guard let session, !isImporting else { return }
+    guard allowsPhotos, let session, !isImporting else { return }
     let sourceMode = mode == .source
     let range = blockSelection(source: sourceMode)
     if sourceMode { sourceImportAnchor = EditorInsertionAnchor(range) }
@@ -876,6 +901,7 @@ private extension CommunityEditorViewModel {
   private func presentLink(_ draft: LinkEdit) {
     let editor = LinkEditorViewModel(
       address: draft.originalURL?.absoluteString ?? "",
+      kind: .hyperlink,
       context: draft.title.isEmpty ? nil : draft.title
     ) { [weak self] url in self?.updateLink(draft, url: url) }
     destination = .link(editor)
@@ -1098,9 +1124,12 @@ private extension CommunityEditorViewModel {
     canRedo = history.canRedo
   }
 
-  private static func isValidPostText(_ source: String) -> Bool {
+  private static func isValidPostText(
+    _ source: String,
+    limit: Int = Constants.characterLimit
+  ) -> Bool {
     !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      && source.utf16.count <= Constants.characterLimit
+      && source.utf16.count <= limit
   }
 }
 

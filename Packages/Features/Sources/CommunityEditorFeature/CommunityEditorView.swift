@@ -120,8 +120,9 @@ private extension CommunityEditorView {
     if viewModel.showsCharacterCount {
       Text(.editorCharacterCount(viewModel.utf16Count, viewModel.characterLimit))
         .font(.caption.monospacedDigit())
+        .accessibilityIdentifier(Constants.counterIdentifier)
         .foregroundStyle(
-          viewModel.utf16Count > viewModel.characterLimit ? Constants.error : Constants.secondary)
+          viewModel.isOverCharacterLimit ? Constants.error : Constants.secondary)
     }
   }
 
@@ -248,9 +249,9 @@ private extension CommunityEditorView {
               viewModel.isLinkSelected ? Constants.selectedBackground : .clear, in: .capsule
             )
             .accessibilityLabel(.editorAddLink)
-          photoButton()
+          if viewModel.allowsPhotos { photoButton() }
         }
-        insertMenu()
+        if viewModel.allowsPhotos { insertMenu() }
       }
     }
   }
@@ -510,6 +511,7 @@ private enum Constants {
   static let selectedBackground = Color.primary.opacity(0.12)
   static let primary = Color.primary
   static let secondary = Color.secondary
+  static let counterIdentifier = "community.characterCount"
   static let error = Color.red
   static let link = "link"
   static let undo = "arrow.uturn.backward"
