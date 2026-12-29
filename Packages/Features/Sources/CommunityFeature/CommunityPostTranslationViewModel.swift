@@ -8,7 +8,21 @@ import PostTranslationService
 final class CommunityPostTranslationViewModel {
   private(set) var translation: PostTranslation?
   private(set) var content: CommunityFeedPost.Content?
-  private(set) var requestID: UUID?
+  private enum Request {
+    case translating(UUID, afterDownload: Bool)
+    case downloading(UUID)
+  }
+
+  private var operation: Request?
+  var isBusy: Bool { operation != nil }
+  var requestID: UUID? {
+    guard case let .translating(id, _) = operation else { return nil }
+    return id
+  }
+  var downloadID: UUID? {
+    guard case let .downloading(id) = operation else { return nil }
+    return id
+  }
   private(set) var targetLanguage = PostTranslationLanguage.english
   @ObservationIgnored @Dependency(PostTranslationService.self) private var service
   @ObservationIgnored @Dependency(\.uuid) private var uuid
@@ -46,7 +60,7 @@ final class CommunityPostTranslationViewModel {
     generation += 1
     let request = generation
     resetContentIfNeeded(original)
-    requestID = nil
+    operation = nil
     isAvailable = false
     guard let source = original.source, let document = original.document else { return }
     let input = PostTranslationInput(source: source, segments: document.textSegments)
@@ -68,7 +82,7 @@ final class CommunityPostTranslationViewModel {
   }
 
   func translate(to language: PostTranslationLanguage) async {
-    guard isAvailable, requestID == nil, let translation else { return }
+    guard isAvailable, !isBusy, let translation else { return }
     if language == originalLanguage {
       await showOriginal()
       return
@@ -78,12 +92,12 @@ final class CommunityPostTranslationViewModel {
     if translation.translations[language] != nil {
       await selectVersion(.translated(language))
     } else {
-      requestID = uuid()
+      operation = .translating(uuid(), afterDownload: false)
     }
   }
 
   func showOriginal() async {
-    guard requestID == nil, translation != nil else { return }
+    guard !isBusy, translation != nil else { return }
     generation += 1
     await selectVersion(.original)
   }
@@ -97,17 +111,33 @@ final class CommunityPostTranslationViewModel {
       try Task.checkCancellation()
       guard generation == request, requestID == id else { return }
       apply(entry, content: prepared)
-      requestID = nil
+      operation = nil
+    } catch PostTranslationError.downloadRequired {
+      guard requestID == id else { return }
+      if case .translating(_, afterDownload: false) = operation {
+        operation = .downloading(uuid())
+      } else {
+        operation = nil
+      }
     } catch is CancellationError {
-      if requestID == id { requestID = nil }
+      if requestID == id { operation = nil }
     } catch {
       translationFailed(id)
     }
   }
 
+  func languagesPrepared(_ id: UUID) {
+    guard downloadID == id else { return }
+    operation = .translating(uuid(), afterDownload: true)
+  }
+
+  func downloadCancelled(_ id: UUID) {
+    if downloadID == id { operation = nil }
+  }
+
   func translationFailed(_ id: UUID) {
     guard requestID == id else { return }
-    requestID = nil
+    operation = nil
     isAvailable = false
   }
 
@@ -119,7 +149,7 @@ final class CommunityPostTranslationViewModel {
 
   func stop() {
     generation += 1
-    requestID = nil
+    operation = nil
   }
 }
 

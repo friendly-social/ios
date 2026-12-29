@@ -7,6 +7,37 @@ import Testing
 import UIKit
 
 @MainActor struct EditorDocumentStateTests {
+  @Test func selectionBeforeTextChangeDefersTheNewCaretUntilRefresh() throws {
+    let editor = makeEditor("")
+    editor.view.insertText("Привет 👋")
+    let coordinator = PhotoTextView.Coordinator(editor.model)
+    coordinator.textViewDidChangeSelection(editor.view)
+    try #require(editor.model.selection.location <= editor.model.text.length)
+    #expect(editor.model.state(for: .quote) == .off)
+    coordinator.textViewDidChange(editor.view)
+    #expect(editor.model.selection == editor.view.selectedRange)
+    #expect(editor.model.selection.location == "Привет 👋".utf16.count)
+    #expect(editor.model.state(for: .quote) == .off)
+    #expect(editor.model.markdown == "Привет 👋")
+  }
+
+  @Test(arguments: [0, 3])
+  func textChangeBeforeSelectionClearsObsoleteFormattingRange(length: Int) throws {
+    let editor = makeEditor("> Hello")
+    editor.model.setSelection(NSRange(location: 5 - length, length: length))
+    editor.view.text = ""
+    let coordinator = PhotoTextView.Coordinator(editor.model)
+    coordinator.textViewDidChange(editor.view)
+    try #require(NSMaxRange(editor.model.selection) <= editor.model.text.length)
+    #expect(editor.model.selection == editor.view.selectedRange)
+    for format in EditorTextFormat.allCases {
+      _ = editor.model.state(for: format)
+    }
+    editor.model.clearFormatting()
+    editor.model.toggle(.quote)
+    #expect(editor.model.markdown.isEmpty)
+  }
+
   @Test(arguments: [false, true])
   func historyBeforeLoadingPreservesSource(redo: Bool) {
     let model = CommunityEditorViewModel(source: "__bold__")

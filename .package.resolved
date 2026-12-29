@@ -1,5 +1,5 @@
 {
-  "originHash" : "32559a6770fb6aa39ad01f58c2a1023caac9bf972d3a97c1b14730a7f6f3a7fe",
+  "originHash" : "b7bf97187ea5e95b4396042a27ed67b99eb565749e83c07a9278664f25df0ecb",
   "pins" : [
     {
       "identity" : "app-check",
@@ -251,6 +251,15 @@
       "state" : {
         "revision" : "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf",
         "version" : "604.0.0"
+      }
+    },
+    {
+      "identity" : "swifthighlight",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/CreatureSurvive/SwiftHighlight.git",
+      "state" : {
+        "revision" : "6e405acc136ab9ee0f6584d28d73cb62a30ee246",
+        "version" : "1.0.0"
       }
     },
     {

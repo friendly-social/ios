@@ -3,7 +3,7 @@ import Foundation
 import SwiftUI
 
 struct CommunityPostFooter: View {
-  let owners: [CommunityPost.Owner]
+  let post: CommunityPost
   let avatarURL: (CommunityPost.Owner.Avatar) -> URL
   let alignment: Alignment
   let showsReplySymbol: Bool
@@ -11,12 +11,12 @@ struct CommunityPostFooter: View {
   let openDetails: (() -> Void)?
 
   init(
-    owners: [CommunityPost.Owner], avatarURL: @escaping (CommunityPost.Owner.Avatar) -> URL,
+    post: CommunityPost, avatarURL: @escaping (CommunityPost.Owner.Avatar) -> URL,
     alignment: Alignment = .trailing, showsReplySymbol: Bool = true,
     reply: @escaping () -> Void,
     openDetails: (() -> Void)? = nil
   ) {
-    self.owners = owners
+    self.post = post
     self.avatarURL = avatarURL
     self.alignment = alignment
     self.showsReplySymbol = showsReplySymbol
@@ -32,8 +32,8 @@ struct CommunityPostFooter: View {
 private extension CommunityPostFooter {
   private var participants: [CommunityPost.Owner] {
     var seen: Set<Int64> = []
-    return Array(
-      owners.reversed().filter { seen.insert($0.id).inserted }.prefix(Constants.maxAvatars))
+    let owners = post.replyPreviews.reversed().filter { seen.insert($0.id).inserted }
+    return Array(owners.prefix(Constants.maxAvatars))
   }
   @ViewBuilder
   private func contentView() -> some View {
@@ -58,11 +58,16 @@ private extension CommunityPostFooter {
             .contentShape(.rect)
         }
         .accessibilityLabel(.postReplyHint)
+        .accessibilityValue(unreadValue)
       }
     }
     .buttonStyle(.plain)
     .foregroundStyle(Constants.foreground)
     .frame(maxWidth: .infinity, alignment: alignment)
+  }
+
+  private var unreadValue: Text {
+    post.newUnreadID == nil ? Text(verbatim: "") : Text(.postUnreadReplies)
   }
 
   private func replyButton() -> some View {
@@ -72,6 +77,7 @@ private extension CommunityPostFooter {
         .contentShape(.rect)
     }
     .accessibilityLabel(.postReplyHint)
+    .accessibilityValue(unreadValue)
   }
 
   private func avatars() -> some View {
@@ -87,7 +93,12 @@ private extension CommunityPostFooter {
 
   @ViewBuilder
   private func replyLabel() -> some View {
-    Group {
+    HStack(spacing: Constants.spacing) {
+      if post.newUnreadID != nil {
+        Circle()
+          .fill(Color.accentColor)
+          .frame(width: Constants.dotSize, height: Constants.dotSize)
+      }
       if showsReplySymbol && participants.isEmpty {
         Label(.postReply, systemImage: Constants.reply)
       } else {
@@ -114,6 +125,7 @@ private enum Constants {
   static let maxAvatars = 5
   static let spacing: CGFloat = 8
   static let overlap: CGFloat = -10
+  static let dotSize: CGFloat = 8
   static let avatarSize: CGFloat = 26
   static let borderWidth: CGFloat = 2
   static let touchTarget: CGFloat = 44

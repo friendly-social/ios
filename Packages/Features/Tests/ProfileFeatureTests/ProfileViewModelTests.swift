@@ -3,14 +3,14 @@ import CustomDump
 import Dependencies
 import DiscoveryFeedService
 @testable import FeedFeature
-import FriendlyUIKit
+@testable import FriendlyUIKit
 import Models
 @testable import ProfileFeature
 import ProfileService
 import ProfileServiceLive
-import SwiftUI
 import Synchronization
 import Testing
+import UIKit
 
 @MainActor
 struct ProfileViewModelTests {
@@ -245,10 +245,10 @@ struct ProfileViewModelTests {
 
   @Test func photoDestinationComparesAndHashesByURL() throws {
     let url = try #require(URL(string: "https://example.com/avatar.jpg"))
-    let first = ProfileViewModel.Photo(id: url, image: Image(systemName: "person"),
-      imageSize: nil, sourceFrame: .zero)
-    let refreshed = ProfileViewModel.Photo(id: url, image: Image(systemName: "photo"),
-      imageSize: CGSize(width: 800, height: 600), sourceFrame: CGRect(x: 10, y: 20, width: 70, height: 70))
+    let first = ProfileViewModel.Photo(id: url, image: UIImage(),
+      sourceFrame: .zero)
+    let refreshed = ProfileViewModel.Photo(id: url, image: UIImage(),
+      sourceFrame: CGRect(x: 10, y: 20, width: 70, height: 70))
     let destination = ProfileViewModel.Destination.photo(first)
     expectNoDifference(destination, .photo(refreshed))
     expectNoDifference(Set([destination, .photo(refreshed), .edit, .invitation, .commonFriends]).count, 4)
@@ -265,7 +265,7 @@ struct ProfileViewModelTests {
     let model = makeOwnModel(service)
     await model.reload()
     let frame = CGRect(x: 10, y: 20, width: 70, height: 70)
-    model.showAvatar(Image(systemName: "person"), imageSize: CGSize(width: 800, height: 600), sourceFrame: frame)
+    model.showAvatar(UIImage(), sourceFrame: frame)
     guard case let .photo(photo) = model.photoDestination else {
       Issue.record("Expected a photo destination")
       return
@@ -281,19 +281,19 @@ struct ProfileViewModelTests {
     service.loadProfile = { _ in try Self.otherProfile(friendship: .none) }
     let model = try makeModel(service)
     await model.reload()
-    model.showAvatar(Image(systemName: "person"), imageSize: nil, sourceFrame: .zero)
+    model.showAvatar(UIImage(), sourceFrame: .zero)
     #expect(model.photoDestination == nil)
   }
 
-  @Test(arguments: [(0, 0, 0), (3, 3, 0), (5, 5, 0), (10, 5, 5), (17, 5, 12)])
-  func commonFriendsPreviewLimitsAvatars(count: Int, shown: Int, remaining: Int) throws {
+  @Test(arguments: [(0, 0, false), (3, 3, false), (5, 5, false), (6, 5, true), (17, 5, true)])
+  func commonFriendsPreviewLimitsAvatars(count: Int, shown: Int, hasOthers: Bool) throws {
     let friends = try (0..<count).map { index in
       try FriendSummary(id: UserId(Int64(index)), accessHash: UserAccessHash(String(repeating: "b", count: 256)),
                        nickname: Nickname("Friend \(index)"), avatarURL: nil)
     }
     let preview = FriendsPreview(friends: friends)
     expectNoDifference(preview.avatars.count, shown)
-    expectNoDifference(preview.remainingCount, remaining)
+    expectNoDifference(preview.hasOthers, hasOthers)
     expectNoDifference(preview.avatars.map(\.id), Array(friends.prefix(shown)).map(\.id))
     #expect(!preview.names.contains("Friend 5"))
   }

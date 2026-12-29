@@ -206,7 +206,7 @@ private extension CommunityDiscussionTests {
     var service = CommunityService()
     service.markRead = { _ in }
     service.reply = { target, _ in
-      await submission.record(targetID: target.id)
+      await submission.record(targetID: target.post.id)
       return self.post(99).descriptor
     }
     service.details = { descriptor in

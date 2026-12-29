@@ -3,6 +3,7 @@ import Foundation
 import FriendsApi
 import Models
 import Networking
+import UserDetailsCoding
 
 struct FriendsApiLive: Sendable {
   @Dependency(HTTPClient.self) private var client
@@ -10,7 +11,7 @@ struct FriendsApiLive: Sendable {
   func networkDetails(_ authorization: Authorization) async throws -> NetworkDetails {
     let response: NetworkDetailsResponse = try await send(
       path: "network/details", authorization: authorization)
-    return NetworkDetails(friends: try response.friends.map { try $0.domain() })
+    return NetworkDetails(friends: try response.friends.map { try $0.userDetails() })
   }
 
   func generate(_ authorization: Authorization, force: Bool) async throws -> FriendInvitation {
@@ -84,40 +85,9 @@ private extension FriendsApiLive {
 }
 
 private struct NetworkDetailsResponse: Decodable {
-  let friends: [UserDetailsResponse]
+  let friends: [UserDetailsDTO]
 }
 
-private struct UserDetailsResponse: Decodable {
-  let id: Int64
-  let accessHash: String
-  let nickname: String
-  let description: String
-  let interests: [String]
-  let avatar: FileDescriptorResponse?
-  let socialLink: String?
-  let email: String?
-
-  func domain() throws -> UserDetails {
-    try UserDetails(
-      id: UserId(id),
-      accessHash: UserAccessHash(accessHash),
-      nickname: Nickname(nickname),
-      description: UserDescription(description),
-      interests: interests.map(Interest.init),
-      avatar: avatar?.domain(),
-      socialLink: socialLink.map(SocialLink.init),
-      email: email)
-  }
-}
-
-private struct FileDescriptorResponse: Decodable {
-  let id: Int64
-  let accessHash: String
-
-  func domain() throws -> FileDescriptor {
-    try FileDescriptor(id: FileId(id), accessHash: FileAccessHash(accessHash))
-  }
-}
 
 private struct GenerateResponse: Decodable { let token: String; let expiration: String }
 private struct AddRequest: Encodable { let token: String }

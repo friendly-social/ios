@@ -15,7 +15,7 @@ struct CommunityPostCard: View {
   let edit: () -> Void
   let delete: () -> Void
   let reply: () -> Void
-  let openDetails: () -> Void
+  let openDetails: (URL?) -> Void
 
   var body: some View {
     contentView()
@@ -25,6 +25,25 @@ struct CommunityPostCard: View {
 private extension CommunityPostCard {
   @ViewBuilder
   private func contentView() -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      CommunitySharedByView(
+        post: post,
+        viewerID: viewerID,
+        avatarURL: avatarURL,
+        openProfile: openProfile
+      )
+      authorAndContent()
+    }
+    .padding(.horizontal, Constants.horizontalPadding)
+    .padding(.top, Constants.topPadding)
+    .padding(.bottom, Constants.bottomPadding)
+    .contentShape(.rect)
+    // Keep the card's links, author and menu independently interactive.
+    .onTapGesture { openDetails(nil) }
+    .accessibilityAction(named: .postReadAll) { openDetails(nil) }
+  }
+
+  private func authorAndContent() -> some View {
     HStack(alignment: .top, spacing: Constants.columnSpacing) {
       avatarButton()
         .buttonStyle(.plain)
@@ -34,13 +53,6 @@ private extension CommunityPostCard {
       postColumnView()
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-    .padding(.horizontal, Constants.horizontalPadding)
-    .padding(.top, Constants.topPadding)
-    .padding(.bottom, Constants.bottomPadding)
-    .contentShape(.rect)
-    // Keep the card's links, author and menu independently interactive.
-    .onTapGesture(perform: openDetails)
-    .accessibilityAction(named: .postReadAll, openDetails)
   }
 
   private func authorAccessibilityLabel() -> Text {
@@ -77,6 +89,7 @@ private extension CommunityPostCard {
           openMention: openProfile,
           openDetails: openDetails
         )
+        .textSelection(.disabled)
         postFooterView(translation)
       }
     }
@@ -88,8 +101,8 @@ private extension CommunityPostCard {
         CommunityPostTranslationButton(model: translation)
       }
       CommunityPostFooter(
-        owners: post.replyPreviews, avatarURL: avatarURL,
-        reply: reply, openDetails: openDetails)
+        post: post, avatarURL: avatarURL,
+        reply: reply, openDetails: { openDetails(nil) })
     }
     .disabled(actionsDisabled)
   }

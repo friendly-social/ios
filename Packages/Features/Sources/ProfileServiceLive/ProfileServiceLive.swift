@@ -17,25 +17,24 @@ struct ProfileServiceLive: Sendable {
 
   func loadProfile(_ selection: ProfileSelection) async throws -> LoadedProfile? {
     let authorization = try storage.loadAuthorization()
-    let (id, accessHash) = profileIdentifier(for: selection, authorization: authorization)
+    let (id, accessHash) = selection.identity(for: authorization)
     let details = try await profileApi.usersDetailsWithFriends(authorization, id, accessHash)
-    try Task.checkCancellation()
-    let current = try storage.loadAuthorization()
-    guard current.id == authorization.id, current.token == authorization.token else { return nil }
+    guard try isCurrent(authorization) else { return nil }
     let user = details.user
     let info = ProfileInfo(
       avatarUrl: user.avatar.map { filesApi.downloadURL(for: $0) }, nickname: user.nickname,
       description: user.description, interests: user.interests,
-      socialUrl: user.socialLink.flatMap { URL(string: $0.string) }, email: user.email)
-    return LoadedProfile(info: info, relationship: relationship(for: selection, details: details))
+      socialUrl: user.socialLink.flatMap { URL(string: $0.string) }, email: user.email,
+      isFrozen: user.isFrozen
+    )
+    let relationship = relationship(of: details, viewer: authorization.id)
+    return LoadedProfile(info: info, relationship: relationship)
   }
 
   func loadFriends() async throws -> [FriendSummary]? {
     let authorization = try storage.loadAuthorization()
     let details = try await friendsApi.networkDetails(authorization)
-    try Task.checkCancellation()
-    let current = try storage.loadAuthorization()
-    guard current.id == authorization.id, current.token == authorization.token else { return nil }
+    guard try isCurrent(authorization) else { return nil }
     return details.friends.map(friendSummary)
   }
 
@@ -55,27 +54,22 @@ struct ProfileServiceLive: Sendable {
 }
 
 private extension ProfileServiceLive {
-  private func relationship(for selection: ProfileSelection, details: ProfileDetails) -> LoadedProfile.Relationship {
-    guard case .other = selection else { return .own }
-    return .other(friendship: details.friendship, commonFriends: details.commonFriends.map(friendSummary))
+  private func isCurrent(_ authorization: Authorization) throws -> Bool {
+    try Task.checkCancellation()
+    let current = try storage.loadAuthorization()
+    return current.id == authorization.id && current.token == authorization.token
+  }
+
+  private func relationship(
+    of details: ProfileDetails,
+    viewer: UserId
+  ) -> LoadedProfile.Relationship {
+    guard viewer != details.user.id else { return .own }
+    return .other(
+      friendship: details.friendship, commonFriends: details.commonFriends.map(friendSummary))
   }
 
   private func friendSummary(_ user: UserDetails) -> FriendSummary {
-    .init(
-      id: user.id,
-      accessHash: user.accessHash,
-      nickname: user.nickname,
-      avatarURL: user.avatar.map { filesApi.downloadURL(for: $0) }
-    )
-  }
-
-  private func profileIdentifier(
-    for selection: ProfileSelection,
-    authorization: Authorization
-  ) -> (UserId, UserAccessHash) {
-    switch selection {
-    case .current: (authorization.id, authorization.accessHash)
-    case let .other(id, accessHash): (id, accessHash)
-    }
+    FriendSummary(user, avatarURL: filesApi.downloadURL(for:))
   }
 }

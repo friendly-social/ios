@@ -1,5 +1,6 @@
 import ActivityDiscussionFeature
 import ActivityFeature
+import FriendlyUIKit
 import ProfileFeature
 import SwiftUI
 
@@ -25,10 +26,7 @@ private extension ActivityRootView {
   private func contentView() -> some View {
     ActivityView(model: model)
       .navigationDestination(item: discussionDestination) { destination in
-        discussionView(destination).toolbar(
-          .hidden,
-          for: .tabBar
-        )
+        discussionView(destination).hidesTabBar()
       }
       .navigationDestination(item: profileDestination) { destination in
         profileView(destination)

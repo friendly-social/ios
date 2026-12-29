@@ -1,4 +1,5 @@
 import ActivityService
+import CommunityRichTextCoding
 import CommunityService
 import Foundation
 
@@ -17,7 +18,7 @@ struct ActivityPageResponse: Decodable {
     let isRead: Bool
     let post: PostResponse?
     let commonDenominator: PostDescriptor?
-    let from: OwnerResponse?
+    let from: CommunityPost.Owner?
     let isMutual: Bool?
   }
 
@@ -28,51 +29,35 @@ struct ActivityPageResponse: Decodable {
     let id: Int64
     let accessHash: String
     let instant: String
-    let rich: RichResponse?
-    let owner: OwnerResponse?
+    let rich: CommunityRichTextResponse?
+    let owner: CommunityPost.Owner?
     let edited: Bool?
+    let newUnreadId: Int64?
+    let `private`: Bool?
 
     func value() throws -> CommunityPost {
       let descriptor = PostDescriptor(id: id, accessHash: accessHash)
       let date = try parseDate(instant)
-      if type == .deleted { return .deleted(.init(descriptor: descriptor, date: date)) }
+      let isPrivate = self.private ?? false
+      if type == .deleted {
+        return .deleted(.init(
+          descriptor: descriptor,
+          date: date,
+          isPrivate: isPrivate,
+          newUnreadID: newUnreadId
+        ))
+      }
       guard let rich, let owner, let edited else { throw ActivityError.invalidResponse }
       return .published(.init(
-        descriptor: descriptor, rich: rich.value, owner: owner.value, date: date, edited: edited))
+        descriptor: descriptor,
+        rich: rich.rich,
+        isPrivate: isPrivate,
+        owner: owner,
+        date: date,
+        edited: edited,
+        newUnreadID: newUnreadId
+      ))
     }
-  }
-
-  struct RichResponse: Decodable {
-    let markdown: String
-    let entities: [String: EntityResponse]
-
-    var value: CommunityRichText {
-      .init(markdown: markdown, entities: entities.mapValues { .mention($0.user.value) })
-    }
-  }
-
-  struct EntityResponse: Decodable {
-    enum Kind: String, Decodable { case mention }
-
-    let type: Kind
-    let user: OwnerResponse
-  }
-
-  struct OwnerResponse: Decodable {
-    let id: Int64
-    let accessHash: String
-    let nickname: String
-    let avatar: AvatarResponse?
-
-    var value: CommunityPost.Owner {
-      .init(id: id, accessHash: accessHash, nickname: nickname,
-            avatar: avatar.map { .init(id: $0.id, accessHash: $0.accessHash) })
-    }
-  }
-
-  struct AvatarResponse: Decodable {
-    let id: Int64
-    let accessHash: String
   }
 }
 
@@ -91,7 +76,7 @@ private extension ActivityPageResponse.EventResponse {
       content = .indirectReplies(post: try post.value(), commonDenominator: commonDenominator)
     case "new_request":
       guard let from, let isMutual else { throw ActivityError.invalidResponse }
-      content = isMutual ? .friendRequestAccepted(from: from.value) : .friendRequest(from: from.value)
+      content = isMutual ? .friendRequestAccepted(from: from) : .friendRequest(from: from)
     default: return nil
     }
     return .init(id: id, date: try parseDate(instant), isRead: isRead, content: content)

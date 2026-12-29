@@ -39,6 +39,7 @@ struct ActivityApiTests {
     }
     #expect(event.owner?.nickname == "Аня")
     #expect(event.post == post)
+    #expect(post.isPrivate)
     #expect(event.isRead == false)
     let preview = ActivityPreview.parts(post.rich, accountID: 9)
     #expect(preview.map(\.text).joined() == "Привет @Kai")
@@ -186,7 +187,11 @@ private extension ActivityApiTests {
 
 private let payload = #"""
 {"data":[{"type":"new_reply","id":42,"instant":"2026-10-11T10:00:00.123456789Z","isRead":false,
-"post":{"id":30,"accessHash":"reply-hash","instant":"2026-10-11T10:00:00Z","rich":{"markdown":"**Привет** ![](friendly://entity?id=0)","entities":{"0":{"type":"mention","user":{"id":9,"accessHash":"hash","nickname":"Kai"}}}},"edited":false,
+"post":{"private":true,
+"id":30,"accessHash":"reply-hash","instant":"2026-10-11T10:00:00Z",
+"rich":{"markdown":"**Привет** ![](friendly://entity?id=0)",
+"entities":{"0":{"type":"mention","user":{"id":9,"accessHash":"hash","nickname":"Kai"}}}},
+"edited":false,
 "owner":{"id":8,"accessHash":"user-hash","nickname":"Аня","avatar":{"id":90,"accessHash":"avatar-hash"}},
 "replyPreviews":[],"newUnreadId":null}}],"nextId":"42"}
 """#

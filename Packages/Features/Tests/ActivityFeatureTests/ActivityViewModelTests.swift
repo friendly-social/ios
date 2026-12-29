@@ -47,6 +47,38 @@ struct ActivityViewModelTests {
     expectNoDifference(model.events.first?.isRead, false)
   }
 
+  @Test func markAllReadKeepsOlderPagesReadAndNewActivityUnread() async {
+    var service = ActivityService()
+    let refresh = Mutex(false)
+    service.list = { cursor, _ in
+      if cursor != nil { return .init(events: [event(1)], nextID: nil) }
+      let id: Int64 = refresh.withLock { $0 } ? 3 : 2
+      return .init(events: [event(id)], nextID: "older")
+    }
+    service.acknowledgeUnreads = { _ in }
+    service.markAllRead = { session in #expect(session.accountID == 7) }
+    let model = makeModel(service)
+    await model.start()
+    await model.markAllRead()
+    await model.loadMore()
+    #expect(model.events.count == 2 && model.events.allSatisfy(\.isRead))
+    refresh.withLock { $0 = true }
+    await model.load()
+    #expect(model.events.first?.isRead == false)
+  }
+
+  @Test func failedMarkAllKeepsUnreadRows() async {
+    var service = ActivityService()
+    service.list = { _, _ in .init(events: [event(1)], nextID: nil) }
+    service.acknowledgeUnreads = { _ in }
+    service.markAllRead = { _ in throw ActivityError.unavailable }
+    let model = makeModel(service)
+    await model.start()
+    await model.markAllRead()
+    #expect(model.markAllFailed && !model.isMarkingAllRead)
+    #expect(model.events.first?.isRead == false)
+  }
+
   @Test func failedListDoesNotAcknowledgeBadge() async {
     let calls = Mutex(0)
     var service = ActivityService()

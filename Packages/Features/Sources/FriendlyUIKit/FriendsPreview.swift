@@ -8,14 +8,15 @@ public struct FriendsPreview {
   }
 
   public let avatars: [Avatar]
-  public let names: String
-  public let remainingCount: Int
+  package let visibleNames: [String]
+  public var names: String { visibleNames.joined(separator: ", ") }
+  package let hasOthers: Bool
 
   public init(friends: [FriendSummary]) {
     let visible = Array(friends.prefix(Constants.limit))
     avatars = visible.map { Avatar(id: $0.id, url: $0.avatarURL) }
-    names = visible.map(\.nickname.string).joined(separator: ", ")
-    remainingCount = friends.count - visible.count
+    visibleNames = visible.map(\.nickname.string)
+    hasOthers = friends.count > visible.count
   }
 }
 

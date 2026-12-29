@@ -3,6 +3,7 @@ import Foundation
 import Models
 import ProfileApi
 @testable import ProfileApiLive
+@testable import ProfileFeature
 import Testing
 
 struct ProfileDetailsTests {
@@ -12,6 +13,16 @@ struct ProfileDetailsTests {
     expectNoDifference(result.friendship.rawValue, friendship)
     expectNoDifference(result.commonFriends.map(\.nickname.string), ["Anna"])
     #expect(result.commonFriends[0].avatar == nil)
+  }
+
+  @Test(arguments: [true, false, nil] as [Bool?])
+  func showsSnowflakeOnlyForFrozenUsers(_ frozen: Bool?) throws {
+    let profile = try decode("friends", isFrozen: frozen)
+    for person in [profile.user] + profile.commonFriends {
+      #expect(person.isFrozen == (frozen == true))
+      let name = person.nickname.displayName(isFrozen: person.isFrozen)
+      #expect(name == (frozen == true ? "Anna ❄️" : "Anna"))
+    }
   }
 
   @Test func rejectsUnknownFriendshipAtApiBoundary() throws {
@@ -34,13 +45,18 @@ struct ProfileDetailsTests {
 }
 
 private extension ProfileDetailsTests {
-  private func decode(_ friendship: String, description: String = "Hello") throws -> ProfileDetails {
+  private func decode(
+    _ friendship: String,
+    description: String = "Hello",
+    isFrozen: Bool? = nil
+  ) throws -> ProfileDetails {
     let hash = String(repeating: "a", count: 256)
-    let user: [String: Any] = [
+    var user: [String: Any] = [
       "id": 1, "accessHash": hash, "nickname": "Anna", "description": description,
       "interests": ["Coffee"], "avatar": NSNull(), "socialLink": NSNull(),
       "email": NSNull(), "friendship": friendship,
     ]
+    user["isFrozen"] = isFrozen
     let json = try JSONSerialization.data(withJSONObject: ["user": user, "commonFriends": [user]])
     return try JSONDecoder().decode(ProfileDetailsDTO.self, from: json).details()
   }

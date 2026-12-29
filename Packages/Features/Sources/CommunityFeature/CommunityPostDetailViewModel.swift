@@ -1,3 +1,4 @@
+import CommunityPostListFeature
 import CommunityProfileService
 import CommunityService
 import Dependencies
@@ -18,6 +19,8 @@ final class CommunityPostDetailViewModel {
   private(set) var pendingRows: [CommunityFeedPost] = []
   private(set) var scrollToReplyID: Int64?
   private(set) var nextID: String?
+  private(set) var isSharing = false
+  private var confirmedReposts: Set<PostDescriptor> = []
   private(set) var isLoading = false
   private(set) var isLoadingMore = false
   private(set) var loaded = false
@@ -32,6 +35,8 @@ final class CommunityPostDetailViewModel {
   @ObservationIgnored @Dependency(CommunityProfileService.self) private var profileService
   @ObservationIgnored @Dependency(CommunityFeedPreparationService.self) private var preparation
   private(set) var accountID: Int64?
+  private var readState: PostReadState?
+  private let onRepostChange: (PostDescriptor, Bool) -> Void
   private let onMutation: (CommunityPost) async -> Void
   private var currentUser: () async -> CommunityPost.Owner? = { nil }
   private var isCurrentSession: () -> Bool = { false }
@@ -52,6 +57,7 @@ final class CommunityPostDetailViewModel {
     initialDetails: CommunityPostDetails? = nil,
     focusedReply: PostDescriptor? = nil,
     onUnauthorized: @escaping () -> Void,
+    onRepostChange: @escaping (PostDescriptor, Bool) -> Void = { _, _ in },
     onMutation: @escaping (CommunityPost) async -> Void = { _ in }
   ) {
     self.post = post
@@ -60,6 +66,7 @@ final class CommunityPostDetailViewModel {
     self.initialDetails = initialDetails
     self.focusedReply = focusedReply
     self.focusedParent = post.descriptor
+    self.onRepostChange = onRepostChange
     self.onMutation = onMutation
     self.onUnauthorized = onUnauthorized
   }
@@ -70,6 +77,7 @@ final class CommunityPostDetailViewModel {
     guard let session = profileService.currentSession() else { return false }
     let profile = profileService
     let isCurrent: @Sendable () -> Bool = { profile.isCurrentSession(session) }
+    readState = PostReadState(accountID: session.accountID, sessionID: session.sessionID)
     accountID = session.accountID
     currentOwner = initialOwner ?? profile.cachedOwner(session)
     let owner = initialOwner
@@ -123,6 +131,50 @@ final class CommunityPostDetailViewModel {
     }
   }
 
+  var mutationTitle: LocalizedStringResource {
+    mutationError == .postShareError ? .postShare : .postDelete
+  }
+
+  var canShare: Bool {
+    loaded && post.canShare(viewerID: accountID, isRoot: upstream.isEmpty)
+  }
+
+  var isShared: Bool {
+    guard case let .published(published) = post, let accountID else { return false }
+    return confirmedReposts.contains(post.descriptor)
+      || published.sharedBy.contains { $0.id == accountID }
+  }
+
+  func toggleShare() async {
+    guard canShare, !isSharing, isCurrentSession(),
+      replyComposer?.isPublishing != true else { return }
+    let original = post
+    let shared = isShared
+    isSharing = true
+    mutationError = nil
+    defer { isSharing = false }
+    do {
+      if shared { try await service.unshare(post: original.descriptor) }
+      else { try await service.share(post: original.descriptor) }
+      guard isCurrentSession() else { return }
+      let updated = try await sharedPost(original, removing: shared)
+      guard isCurrentSession() else { return }
+      if post.descriptor == original.descriptor {
+        generation += 1
+        isLoading = false
+        isLoadingMore = false
+      }
+      onRepostChange(original.descriptor, !shared)
+      await replace(updated)
+    } catch CommunityError.unauthorized {
+      if isCurrentSession() { handleUnauthorized() }
+    } catch {
+      if isCurrentSession(), !Task.isCancelled, post.descriptor == original.descriptor {
+        mutationError = .postShareError
+      }
+    }
+  }
+
   func delete(_ item: CommunityPost) async {
     guard canManage(item), deletingID == nil else { return }
     deletingID = item.id
@@ -132,8 +184,11 @@ final class CommunityPostDetailViewModel {
       try await service.delete(item.id)
       guard isCurrentSession() else { return }
       let deleted = CommunityPost.deleted(.init(
-        descriptor: item.descriptor, date: item.date ?? .now,
-        replyPreviews: item.replyPreviews))
+        descriptor: item.descriptor,
+        date: item.date ?? .now,
+        isPrivate: item.isPrivate,
+        replyPreviews: item.replyPreviews
+      ))
       await replace(deleted)
     } catch CommunityError.unauthorized {
       if isCurrentSession() { handleUnauthorized() }
@@ -158,10 +213,13 @@ final class CommunityPostDetailViewModel {
     do {
       let details = try await fetchedDetails()
       guard generation == request, isCurrentSession(), !Task.isCancelled else { return }
+      let unread = details.post.newUnreadID ?? post.newUnreadID
       try await prepareDetails(details, generation: request)
       guard generation == request, isCurrentSession(), !Task.isCancelled else { return }
       isLoading = false
-      await markRead(details.post.descriptor, generation: request)
+      async let status: Void = resolveRepostStatus(for: details, generation: request)
+      await markRead(details.post.descriptor, unread: unread, generation: request)
+      await status
     } catch CommunityError.unauthorized {
       if isCurrentSession() { handleUnauthorized() }
     } catch is CancellationError {
@@ -298,9 +356,19 @@ extension CommunityPostDetailViewModel.Destination {
 }
 
 private extension CommunityPostDetailViewModel {
-  private func markRead(_ descriptor: PostDescriptor, generation request: Int) async {
+  private func markRead(
+    _ descriptor: PostDescriptor,
+    unread: Int64?,
+    generation request: Int
+  ) async {
     do {
       try await service.markRead(descriptor)
+      guard isCurrentSession(), !Task.isCancelled, let unread else { return }
+      readState?.markRead(descriptor, through: unread)
+      if generation == request, post.descriptor == descriptor, post.newUnreadID == unread {
+        post.newUnreadID = nil
+        snapshots[post.id] = snapshot()
+      }
     } catch CommunityError.unauthorized {
       if generation == request, isCurrentSession(), !Task.isCancelled { handleUnauthorized() }
     } catch { }
@@ -308,7 +376,6 @@ private extension CommunityPostDetailViewModel {
 
   private func fetchedDetails() async throws -> CommunityPostDetails {
     if let initialDetails, initialDetails.post.descriptor == post.descriptor {
-      self.initialDetails = nil
       return initialDetails
     }
     initialDetails = nil
@@ -347,6 +414,7 @@ private extension CommunityPostDetailViewModel {
     let selected = try await preparation.prepare([details.post], reusing: previous).first
     guard generation == request, isCurrentSession(), !Task.isCancelled else { return }
     post = details.post
+    confirmedReposts.remove(post.descriptor)
     selectedRow = selected
     upstream = details.upstream
     ancestorRows = ancestors
@@ -363,12 +431,48 @@ private extension CommunityPostDetailViewModel {
     let originID = post.id
     return withDependencies(from: self) {
       let model = CommunityComposerViewModel(
-        replyTo: item.descriptor, suppressDraft: { $0 == ignoringDraft },
+        replyTo: item.descriptor,
+        continuesThread: { [weak self] in
+          guard let self else { throw CancellationError() }
+          return try await continuesThread(for: item)
+        },
+        suppressDraft: { $0 == ignoringDraft },
         onUnauthorized: onUnauthorized,
-        onPublished: { [weak self] descriptor, text, warning in
-          self?.didPublishReply(descriptor, text: text, to: item, originID: originID, warning: warning)
+        onPublished: { [weak self] descriptor, submission, warning in
+          self?.didPublishReply(
+            descriptor,
+            rich: submission.rich,
+            to: item,
+            originID: originID,
+            warning: warning
+          )
         })
       return model.start() ? model : nil
+    }
+  }
+
+  private func continuesThread(for item: CommunityPost) async throws -> Bool {
+    if item.id == post.id {
+      if !loaded, let initialDetails {
+        return !initialDetails.upstream.isEmpty && initialDetails.replies.data.isEmpty
+      }
+      if loaded {
+        return !upstream.isEmpty && replyGroups.isEmpty && pendingReplies.isEmpty
+      }
+    }
+    if upstream.contains(where: { $0.id == item.id }) { return false }
+    if let cached = snapshots[item.id], !cached.needsReload {
+      return !cached.upstream.isEmpty && cached.replyGroups.isEmpty && cached.pendingReplies.isEmpty
+    }
+    do {
+      let details = try await service.details(item.descriptor)
+      return !details.upstream.isEmpty && details.replies.data.isEmpty
+    } catch CommunityError.unavailable {
+      // A locally published root may be visible before its details can be fetched.
+      guard case .awaitingDetails = item, item.id == post.id, upstream.isEmpty else {
+        throw CommunityError.unavailable
+      }
+      return false
     }
   }
 
@@ -378,24 +482,26 @@ private extension CommunityPostDetailViewModel {
   }
 
   private func didPublishReply(
-    _ descriptor: PostDescriptor, text: String, to target: CommunityPost,
+    _ descriptor: PostDescriptor,
+    rich: CommunityRichText,
+    to target: CommunityPost,
     originID: Int64, warning: LocalizedStringResource?
   ) {
     guard isCurrentSession() else { return }
     let reply = CommunityPost.awaitingDetails(.init(
-      descriptor: descriptor, text: text, owner: currentOwner, date: .now))
+      descriptor: descriptor, rich: rich, owner: currentOwner, date: .now))
     guard post.id == originID else {
       invalidateSnapshots()
       cacheSentReply(reply, parentID: target.id)
       return
     }
-    if target.id != post.id { select(target, ignoringDraft: text) }
+    if target.id != post.id { select(target, ignoringDraft: rich.markdown) }
     if !replies.contains(where: { $0.id == reply.id }), !pendingReplies.contains(where: { $0.id == reply.id }) {
       pendingReplies.append(reply)
       pendingRows.append(row(reply, reusing: []))
     }
     snapshots[target.id] = snapshot()
-    select(reply, ignoringDraft: text)
+    select(reply, ignoringDraft: rich.markdown)
     invalidateSnapshots()
     selectedRow = row(reply, reusing: [])
     loaded = true
@@ -421,7 +527,13 @@ private extension CommunityPostDetailViewModel {
   private func authoredReply(_ reply: CommunityPost, owner: CommunityPost.Owner?) -> CommunityPost {
     guard case let .awaitingDetails(value) = reply, value.owner == nil else { return reply }
     return .awaitingDetails(.init(
-      descriptor: value.descriptor, text: value.text, edited: value.edited, owner: owner, date: value.date))
+      descriptor: value.descriptor,
+      rich: value.rich,
+      isPrivate: value.isPrivate,
+      edited: value.edited,
+      owner: owner,
+      date: value.date
+    ))
   }
 
   private func invalidateSnapshots() {
@@ -473,6 +585,54 @@ private extension CommunityPostDetailViewModel {
     pendingRows = []
     nextID = nil
     replyComposer = makeReplyComposer(for: post, ignoringDraft: ignoringDraft)
+  }
+
+  private func resolveRepostStatus(
+    for details: CommunityPostDetails,
+    generation request: Int
+  ) async {
+    guard generation == request, canShare, !isShared, !isSharing,
+      case let .published(value) = details.post,
+      value.sharedBy.count >= Constants.repostPreviewLimit else { return }
+    isSharing = true
+    defer { isSharing = false }
+    do {
+      let shared = try await service.hasReposted(value.descriptor)
+      guard generation == request, isCurrentSession(), !Task.isCancelled else { return }
+      if shared { confirmedReposts.insert(value.descriptor) }
+    } catch CommunityError.unauthorized {
+      if isCurrentSession() { handleUnauthorized() }
+    } catch {
+      // The discussion remains usable if the optional profile lookup fails.
+    }
+  }
+
+  private func sharedPost(_ original: CommunityPost, removing: Bool) async throws -> CommunityPost {
+    var owner = currentOwner
+    if !removing, owner == nil { owner = await currentUser() }
+    let selected = post.descriptor == original.descriptor ? post : original
+    guard case var .published(value) = selected else { return selected }
+    if removing {
+      confirmedReposts.remove(original.descriptor)
+      value.sharedBy.removeAll { $0.id == accountID }
+    } else if let owner, owner.id == accountID {
+      value.sharedBy.removeAll { $0.id == owner.id }
+      value.sharedBy.insert(owner, at: 0)
+    } else {
+      guard isCurrentSession() else { throw CancellationError() }
+      // The write succeeded even when the profile and follow-up read are offline.
+      confirmedReposts.insert(original.descriptor)
+      do {
+        let fetched = try await service.details(original.descriptor)
+        if case let .published(latest) = fetched.post,
+          latest.sharedBy.contains(where: { $0.id == accountID }) {
+          confirmedReposts.remove(original.descriptor)
+          return fetched.post
+        }
+      } catch CommunityError.unauthorized { throw CommunityError.unauthorized }
+      catch { return selected }
+    }
+    return .published(value)
   }
 
   private func replace(_ updated: CommunityPost) async {
@@ -561,4 +721,8 @@ private struct DiscussionSnapshot {
   var pendingRows: [CommunityFeedPost]
   let nextID: String?
   var needsReload = false
+}
+
+private enum Constants {
+  static let repostPreviewLimit = 10
 }

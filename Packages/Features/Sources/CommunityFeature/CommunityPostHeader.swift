@@ -109,6 +109,12 @@ private extension CommunityPostHeader {
           .accessibilityLabel(date.formatted(date: .complete, time: .shortened))
       }
     }
+    if post.isPrivate {
+      Image(systemName: Constants.lock)
+        .font(.caption)
+        .foregroundStyle(Constants.secondary)
+        .accessibilityLabel(.postMentionVisibility)
+    }
     if post.edited {
       Image(systemName: Constants.edited)
         .font(.caption)
@@ -160,6 +166,7 @@ private extension CommunityPostHeader {
 }
 
 private enum Constants {
+  static let lock = "lock.fill"
   static let zero: CGFloat = 0
   static let spacing: CGFloat = 6
   static let compactSpacing: CGFloat = 2

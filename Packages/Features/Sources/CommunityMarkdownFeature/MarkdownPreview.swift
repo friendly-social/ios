@@ -1,3 +1,4 @@
+import AudioPlayerFeature
 import CommunityMarkdownService
 import CoreText
 import Foundation
@@ -6,11 +7,36 @@ import ImageService
 import NukeUI
 import PhotoViewerFeature
 import SwiftUI
+import VideoPlayerFeature
+
+package struct MarkdownMediaView: View {
+  private let media: MarkdownMedia
+
+  package init(media: MarkdownMedia) {
+    self.media = media
+  }
+
+  package var body: some View {
+    if media.url.scheme == "friendly-media" {
+      ProgressView()
+    } else if media.kind == .audio {
+      InlineAudioView(media: media)
+    } else {
+      VideoPlayerView(media: media)
+    }
+  }
+}
+
+@Observable private final class PhotoFrames {
+  var presented: UUID?
+  @ObservationIgnored var values: [UUID: CGRect] = [:]
+}
 
 public struct MarkdownPreview: View {
+  @State private var frames = PhotoFrames()
   private let document: MarkdownDocument?
   private let source: String
-  private let allowsImageViewing: Bool
+  private let gallery: MarkdownDocument?
   private let highlightsMention: @MainActor (String) -> Bool
   private let onMentionTapped: ((String) -> Void)?
 
@@ -21,20 +47,21 @@ public struct MarkdownPreview: View {
     self.onMentionTapped = nil
     self.highlightsMention = { _ in false }
     self.source = source
-    self.allowsImageViewing = allowsImageViewing
     self.document = try? MarkdownDocument(source: source)
+    gallery = allowsImageViewing ? document : nil
   }
 
   public init(
     document: MarkdownDocument,
     allowsImageViewing: Bool = false,
+    photoDocument: MarkdownDocument? = nil,
     highlightsMention: @escaping @MainActor (String) -> Bool = { _ in false },
     onMentionTapped: ((String) -> Void)? = nil
   ) {
     self.onMentionTapped = onMentionTapped
     self.highlightsMention = highlightsMention
     self.source = ""
-    self.allowsImageViewing = allowsImageViewing
+    gallery = allowsImageViewing ? photoDocument ?? document : nil
     self.document = document
   }
 
@@ -55,10 +82,16 @@ private extension MarkdownPreview {
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .textSelection(.disabled)
-    .environment(\.markdownImageViewingEnabled, allowsImageViewing)
+    .environment(\.markdownGallery, gallery)
+    .environment(\.markdownPhotoFrames, frames)
     .environment(\.markdownHighlightsMention, highlightsMention)
   }
+}
+
+package enum MarkdownQuoteStyle {
+  package static let indent: CGFloat = 14
+  package static let width: CGFloat = 3
+  package static let radius: CGFloat = 2
 }
 
 private struct MarkdownBlocksView: View {
@@ -107,9 +140,8 @@ private extension MarkdownBlockView {
     case let .list(items):
       listView(items)
     case let .code(language, text):
-      codeView(language: language, text: text)
-        .padding(Constants.blockPadding)
-        .background(.quaternary, in: .rect(cornerRadius: Constants.cornerRadius))
+      ReadOnlyCode(language: language, text: text, originalCode: block.originalCode)
+        .frame(maxWidth: .infinity)
     case let .table(table):
       MarkdownTableView(table: table)
     case .divider:
@@ -121,10 +153,10 @@ private extension MarkdownBlockView {
 
   private func quoteView(_ blocks: [MarkdownDocument.Block]) -> some View {
     MarkdownBlocksView(blocks: blocks)
-      .padding(.leading, Constants.blockPadding)
+      .padding(.leading, MarkdownQuoteStyle.indent)
       .overlay(alignment: .leading) {
-        RoundedRectangle(cornerRadius: Constants.quoteRadius)
-          .fill(.tertiary).frame(width: Constants.quoteWidth)
+        RoundedRectangle(cornerRadius: MarkdownQuoteStyle.radius)
+          .fill(.tertiary).frame(width: MarkdownQuoteStyle.width)
       }
   }
 
@@ -154,18 +186,6 @@ private extension MarkdownBlockView {
   }
 
   @ViewBuilder
-  private func codeView(language: String?, text: String) -> some View {
-    VStack(alignment: .leading, spacing: Constants.itemSpacing) {
-      if let language, !language.isEmpty {
-        Text(language).font(.caption).foregroundStyle(.secondary)
-      }
-      ScrollView(.horizontal) {
-        Text(verbatim: text).font(.body.monospaced()).fixedSize(horizontal: true, vertical: false)
-      }
-    }
-  }
-
-  @ViewBuilder
   private func unsupportedView(_ source: String) -> some View {
     VStack(alignment: .leading, spacing: Constants.captionSpacing) {
       Text(.markdownHtml).font(
@@ -180,6 +200,7 @@ private struct MarkdownInlineView: View {
   @Environment(\.font) private var font
   @Environment(\.fontResolutionContext) private var fontContext
   @Environment(\.markdownHighlightsMention) private var highlightsMention
+  @Environment(\.selectsMarkdownText) private var selectable
   @Environment(\.markdownMentionTapped) private var onMentionTapped
   @Environment(\.openURL) private var openURL
   private let content: [MarkdownInlineContent]
@@ -207,20 +228,35 @@ private extension MarkdownInlineView {
   private func inlineView(_ inline: MarkdownInlineContent) -> some View {
     switch inline.kind {
     case let .text(runs):
-      let text = paragraphText(runs).fixedSize(horizontal: false, vertical: true)
-      if runs.contains(where: { if case .mention = $0 { true } else { false } }) {
-        text.lineSpacing(Constants.mentionLineSpacing)
-          .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
-            MentionHitTargets(layouts: layouts) { target in
-              if let onMentionTapped { onMentionTapped(target.id) }
-              else if let url = target.link { openURL(url) }
-            }
-          }
+      if selectable {
+        SelectableMarkdownText(
+          runs: runs,
+          highlights: highlightsMention,
+          onMentionTapped: onMentionTapped
+        )
       } else {
-        text
+        staticText(runs)
       }
-    case let .image(url, alt, width, height):
-      MarkdownImageView(url: url, alt: alt, width: width, height: height)
+    case let .media(media):
+      MarkdownMediaView(media: media)
+    case let .image(photo, alt, width, height):
+      MarkdownImageView(photo: photo, alt: alt, width: width, height: height)
+    }
+  }
+
+  @ViewBuilder
+  private func staticText(_ runs: [MarkdownDocument.Inline.Kind]) -> some View {
+    let text = paragraphText(runs).fixedSize(horizontal: false, vertical: true)
+    if runs.contains(where: { if case .mention = $0 { true } else { false } }) {
+      text.lineSpacing(Constants.mentionLineSpacing)
+        .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
+          MentionHitTargets(layouts: layouts) { target in
+            if let onMentionTapped { onMentionTapped(target.id) }
+            else if let url = target.link { openURL(url) }
+          }
+        }
+    } else {
+      text
     }
   }
 
@@ -240,7 +276,7 @@ private extension MarkdownInlineView {
         let interactive = onMentionTapped != nil || name.link != nil
         let text = interactive ? pill.text.customAttribute(target) : pill.text
         return Text("\(result)\(text)")
-      case .image:
+      case .media, .image:
         return result
       }
     }
@@ -254,19 +290,21 @@ private extension MarkdownInlineView {
 }
 
 private struct MarkdownImageView: View {
-  @State private var sourceFrame = CGRect.zero
-  @Environment(\.markdownImageViewingEnabled) private var allowsImageViewing
+  @Environment(\.markdownPhotoFrames) private var frames
+  @Environment(\.markdownGallery) private var gallery
   @Environment(\.markdownImageLayoutCache) private var layoutCache
   @State private var selectedImage: PresentedImage?
-  let url: URL?
+  let photo: MarkdownDocument.Photo?
+  private var url: URL? { photo?.url }
   let alt: String
   var width: Double? = nil
   var height: Double? = nil
 
   private struct PresentedImage: Identifiable {
-    let id: URL
-    let image: Image
-    let sourceFrame: CGRect
+    let id: UUID
+    let photos: [MarkdownDocument.Photo]
+    let image: UIImage
+    let sourceFrames: [UUID: CGRect]
   }
 
   var body: some View {
@@ -286,10 +324,16 @@ private extension MarkdownImageView {
       }
     }
     .fullScreenCover(item: $selectedImage) { selected in
-      PhotoViewer(
+      MarkdownPhotoGallery(
+        photos: selected.photos,
+        selectedID: selected.id,
         image: selected.image,
-        imageLabel: alt.isEmpty ? Text(.markdownImage) : Text(alt),
-        sourceFrame: selected.sourceFrame
+        sourceFrames: selected.sourceFrames,
+        onPageChange: { frames?.presented = $0 },
+        onClose: {
+          frames?.presented = nil
+          selectedImage = nil
+        }
       )
     }
   }
@@ -320,17 +364,26 @@ private extension MarkdownImageView {
     if let svg = state.imageContainer?.userInfo[.init(SVGImage.metadataKey)] as? SVGImage {
       SVGWebView(data: svg.data).accessibilityLabel(alt.isEmpty ? Text(.markdownImage) : Text(alt))
     } else if let image = state.image {
-      if allowsImageViewing, let url {
+      if let gallery, let photo, let original = state.imageContainer?.image {
         Button {
           var transaction = Transaction(animation: nil)
           transaction.disablesAnimations = true
           withTransaction(transaction) {
-            selectedImage = PresentedImage(id: url, image: image, sourceFrame: sourceFrame)
+            frames?.presented = photo.id
+            selectedImage = PresentedImage(
+              id: photo.id,
+              photos: gallery.photos,
+              image: original,
+              sourceFrames: frames?.values ?? [:]
+            )
           }
         } label: {
           loadedImageView(image)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { sourceFrame = $0 }
-            .opacity(selectedImage == nil ? Constants.visible : Constants.hidden)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+              frames?.values[photo.id] = $0
+            }
+            .onDisappear { frames?.values[photo.id] = nil }
+            .opacity(frames?.presented == photo.id ? Constants.hidden : Constants.visible)
         }
         .buttonStyle(.plain)
         .accessibilityHint(.markdownOpenImage)
@@ -414,7 +467,8 @@ private extension MarkdownTableView {
 }
 
 private extension EnvironmentValues {
-  @Entry var markdownImageViewingEnabled = false
+  @Entry var markdownPhotoFrames: PhotoFrames?
+  @Entry var markdownGallery: MarkdownDocument?
   @Entry var markdownHighlightsMention: @MainActor (String) -> Bool = { _ in false }
   @Entry var markdownMentionTapped: ((String) -> Void)? = nil
 }
@@ -427,11 +481,8 @@ private enum Constants {
   static let blockSpacing: CGFloat = 14
   static let itemSpacing: CGFloat = 8
   static let captionSpacing: CGFloat = 4
-  static let blockPadding: CGFloat = 14
   static let cellPadding: CGFloat = 12
   static let cornerRadius: CGFloat = 12
-  static let quoteRadius: CGFloat = 2
-  static let quoteWidth: CGFloat = 3
   static let loadingHeight: CGFloat = 120
   static let imageHeight: CGFloat = 320
   static let emptyImageHeight: CGFloat = 100

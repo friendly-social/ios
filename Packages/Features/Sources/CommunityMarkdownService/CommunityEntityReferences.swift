@@ -2,20 +2,30 @@ import Markdown
 
 public struct CommunityEntityReferences {
   public let ids: Set<String>
+  package let orderedIDs: [String]
 
   public init(source: String) {
-    ids = Document(parsing: source, options: [.disableSmartOpts]).referencedEntityIDs
+    self.init(document: Document(parsing: source, options: [.disableSmartOpts]))
+  }
+
+  public init(document: Document) {
+    orderedIDs = document.referencedEntityIDs
+    ids = Set(orderedIDs)
   }
 }
 
-struct CommunityEntityReference {
+public struct CommunityEntityReference {
   static let imagePrefix = "friendly://entity?id="
   static let closingTag = "</friendly-entity>"
 
-  let id: String
+  public let id: String
   let end: String.Index
 
-  init?(imageSource: String) {
+  public static func markdown(id: String) -> String {
+    "![](\(imagePrefix)\(id))"
+  }
+
+  public init?(imageSource: String) {
     guard imageSource.hasPrefix(Self.imagePrefix),
           let value = Int64(imageSource.dropFirst(Self.imagePrefix.count)) else { return nil }
     id = String(value)
@@ -31,7 +41,7 @@ struct CommunityEntityReference {
 }
 
 private extension Markup {
-  var referencedEntityIDs: Set<String> {
+  var referencedEntityIDs: [String] {
     let reference: CommunityEntityReference?
     switch self {
     case let image as Markdown.Image:
@@ -41,7 +51,7 @@ private extension Markup {
     case let html as HTMLBlock:
       reference = CommunityEntityReference(openingTag: html.rawHTML)
     default:
-      return Set(children.flatMap(\.referencedEntityIDs))
+      return children.flatMap(\.referencedEntityIDs)
     }
     return reference.map { [$0.id] } ?? []
   }

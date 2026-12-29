@@ -17,6 +17,11 @@ let package = Package(
     .library(name: "AuthApiLive", targets: ["AuthApiLive"]),
     .library(name: "AccountSessionService", targets: ["AccountSessionService"]),
     .library(name: "AuthFeature", targets: ["AuthFeature"]),
+    .library(name: "AudioPlayerFeature", targets: ["AudioPlayerFeature"]),
+    .library(name: "MediaFileService", targets: ["MediaFileService"]),
+    .library(name: "MediaFileServiceLive", targets: ["MediaFileServiceLive"]),
+    .library(name: "SyntaxHighlightingService", targets: ["SyntaxHighlightingService"]),
+    .library(name: "SyntaxHighlightingServiceLive", targets: ["SyntaxHighlightingServiceLive"]),
     .library(name: "CommunityMarkdownFeature", targets: ["CommunityMarkdownFeature"]),
     .library(name: "CommunityMarkdownService", targets: ["CommunityMarkdownService"]),
     .library(name: "CommunityEditorFeature", targets: ["CommunityEditorFeature"]),
@@ -41,6 +46,7 @@ let package = Package(
     .library(name: "FriendsApi", targets: ["FriendsApi"]),
     .library(name: "FriendsApiLive", targets: ["FriendsApiLive"]),
     .library(name: "FriendlyUIKit", targets: ["FriendlyUIKit"]),
+    .library(name: "LinkEditorFeature", targets: ["LinkEditorFeature"]),
     .library(name: "LiveDependencies", targets: ["LiveDependencies"]),
     .library(name: "NotificationDetailsApi", targets: ["NotificationDetailsApi"]),
     .library(name: "NotificationDetailsApiLive", targets: ["NotificationDetailsApiLive"]),
@@ -52,9 +58,11 @@ let package = Package(
     .library(name: "PhotoViewerFeature", targets: ["PhotoViewerFeature"]),
     .library(name: "PostTranslationService", targets: ["PostTranslationService"]),
     .library(name: "PostTranslationServiceLive", targets: ["PostTranslationServiceLive"]),
+    .library(name: "ProfileFormFeature", targets: ["ProfileFormFeature"]),
     .library(name: "ProfileFormService", targets: ["ProfileFormService"]),
     .library(name: "ProfileApi", targets: ["ProfileApi"]),
     .library(name: "ProfileApiLive", targets: ["ProfileApiLive"]),
+    .library(name: "ProfileEditFeature", targets: ["ProfileEditFeature"]),
     .library(name: "ProfileFeature", targets: ["ProfileFeature"]),
     .library(name: "ProfileService", targets: ["ProfileService"]),
     .library(name: "ProfileServiceLive", targets: ["ProfileServiceLive"]),
@@ -67,10 +75,12 @@ let package = Package(
     .library(name: "QRPhotoImportService", targets: ["QRPhotoImportService"]),
     .library(name: "QRSessionService", targets: ["QRSessionService"]),
     .library(name: "SignUpFeature", targets: ["SignUpFeature"]),
+    .library(name: "VideoPlayerFeature", targets: ["VideoPlayerFeature"]),
   ],
   dependencies: [
     .package(path: "../Domain"),
     .package(path: "../Infrastructure"),
+    .package(url: "https://github.com/CreatureSurvive/SwiftHighlight.git", exact: "1.0.0"),
     .package(url: "https://github.com/dagronf/QRCode", exact: "27.12.0"),
     .package(
       url: "https://github.com/firebase/firebase-ios-sdk.git",
@@ -87,6 +97,58 @@ let package = Package(
   ],
   targets: [
     .target(
+      name: "LinkEditorFeature",
+      dependencies: ["CommunityMarkdownService"],
+      resources: [.process("Resources")]
+    ),
+    .target(
+      name: "ProfileEditFeature",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "Models", package: "Domain"),
+        "AuthFeature",
+        "ProfileFormFeature",
+        "ProfileFormService",
+      ],
+      resources: [.process("Resources")]
+    ),
+    .target(
+      name: "ProfileFormFeature",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "Flow", package: "SwiftUI-Flow"),
+        .product(name: "Models", package: "Domain"),
+        "CommunityEditorFeature",
+        "CommunityMarkdownService",
+        "FriendlyUIKit",
+        "LinkEditorFeature",
+        "ProfileFormService",
+      ],
+      resources: [.process("Resources")]
+    ),
+    .target(
+      name: "ProfileRegistrationFeature",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        "ProfileFormFeature",
+        "ProfileFormService",
+      ],
+      resources: [.process("Resources")]
+    ),
+    .testTarget(
+      name: "ProfileFormFeatureTests",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "Models", package: "Domain"),
+        "CommunityEditorFeature",
+        "CommunityMarkdownService",
+        "LinkEditorFeature",
+        "ProfileEditFeature",
+        "ProfileFormFeature",
+        "ProfileFormService",
+      ]
+    ),
+    .target(
       name: "ActivityApi",
       dependencies: [
         .product(name: "Dependencies", package: "swift-dependencies"),
@@ -101,6 +163,7 @@ let package = Package(
         .product(name: "Networking", package: "Infrastructure"),
         "ActivityApi",
         "ActivityService",
+        "CommunityRichTextCoding",
         "CommunityService",
       ]
     ),
@@ -146,6 +209,7 @@ let package = Package(
         "CommunityFeature",
         "CommunityProfileService",
         "CommunityService",
+        "ProfileFeature",
       ],
       resources: [.process("Resources")]
     ),
@@ -157,6 +221,7 @@ let package = Package(
         "ActivityFeature",
         "ActivityService",
         "CommunityProfileService",
+        "FriendlyUIKit",
         "ProfileFeature",
       ]
     ),
@@ -204,12 +269,17 @@ let package = Package(
       ]
     ),
     .target(
+      name: "UserDetailsCoding",
+      dependencies: [.product(name: "Models", package: "Domain")]
+    ),
+    .target(
       name: "ProfileApiLive",
       dependencies: [
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Models", package: "Domain"),
         .product(name: "Networking", package: "Infrastructure"),
         "ProfileApi",
+        "UserDetailsCoding",
       ]
     ),
     .target(
@@ -227,6 +297,7 @@ let package = Package(
         .product(name: "Models", package: "Domain"),
         .product(name: "Networking", package: "Infrastructure"),
         "FriendsApi",
+        "UserDetailsCoding",
       ]
     ),
     .target(
@@ -244,6 +315,7 @@ let package = Package(
         .product(name: "Models", package: "Domain"),
         .product(name: "Networking", package: "Infrastructure"),
         "FeedApi",
+        "UserDetailsCoding",
       ]
     ),
     .target(
@@ -282,6 +354,7 @@ let package = Package(
       dependencies: [
         .product(name: "Dependencies", package: "swift-dependencies"),
         "EmailAuthService",
+        "FriendlyUIKit",
       ],
       resources: [
         .process("Resources"),
@@ -314,12 +387,13 @@ let package = Package(
         .product(name: "Flow", package: "SwiftUI-Flow"),
         .product(name: "Models", package: "Domain"),
         "AuthFeature",
+        "CommunityFeature",
         "CommunityMarkdownFeature",
         "CommunityMarkdownService",
         "FriendlyUIKit",
         "NetworkQRCodeFeature",
         "PhotoViewerFeature",
-        "ProfileFormService",
+        "ProfileEditFeature",
         "ProfileService",
       ],
       resources: [
@@ -350,12 +424,8 @@ let package = Package(
     .target(
       name: "SignUpFeature",
       dependencies: [
-        .product(name: "Dependencies", package: "swift-dependencies"),
-        .product(name: "Flow", package: "SwiftUI-Flow"),
-        .product(name: "Models", package: "Domain"),
         "AuthFeature",
-        "ProfileFormService",
-        "FriendlyUIKit",
+        "ProfileRegistrationFeature",
       ],
       resources: [
         .process("Resources"),
@@ -435,13 +505,121 @@ let package = Package(
       resources: [.process("Resources")]
     ),
     .target(
+      name: "MediaFileService",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesMacros", package: "swift-dependencies"),
+      ]
+    ),
+    .target(
+      name: "MediaFileServiceLive",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        "MediaFileService",
+      ]
+    ),
+    .target(
+      name: "MediaSessionService",
+      dependencies: [.product(name: "Dependencies", package: "swift-dependencies")]
+    ),
+    .target(
+      name: "MediaSessionServiceLive",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        "MediaSessionService",
+      ]
+    ),
+    .target(
+      name: "VideoPlaybackService",
+      dependencies: [.product(name: "Dependencies", package: "swift-dependencies")]
+    ),
+    .target(
+      name: "VideoPlaybackServiceLive",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        "MediaSessionService",
+        "VideoPlaybackService",
+      ]
+    ),
+    .target(
+      name: "VideoPlayerFeature",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        "AudioPlayerFeature",
+        "CommunityMarkdownService",
+        "MediaFileService",
+        "VideoPlaybackService",
+        "VideoThumbnailService",
+      ],
+      resources: [.process("Resources")]
+    ),
+    .target(
+      name: "VideoThumbnailService",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesMacros", package: "swift-dependencies"),
+      ]
+    ),
+    .target(
+      name: "VideoThumbnailServiceLive",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "Nuke", package: "Nuke"),
+        "MediaFileService",
+        "VideoThumbnailService",
+      ]
+    ),
+    .target(
+      name: "AudioPlaybackService",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+      ]
+    ),
+    .target(
+      name: "AudioPlaybackServiceLive",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        "AudioPlaybackService",
+        "MediaFileService",
+        "MediaSessionService",
+      ]
+    ),
+    .target(
+      name: "AudioPlayerFeature",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        "AudioPlaybackService",
+        "CommunityMarkdownService",
+      ],
+      resources: [.process("Resources")]
+    ),
+    .target(
+      name: "SyntaxHighlightingService",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesMacros", package: "swift-dependencies"),
+      ]
+    ),
+    .target(
+      name: "SyntaxHighlightingServiceLive",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "SwiftHighlight", package: "SwiftHighlight"),
+        "SyntaxHighlightingService",
+      ]
+    ),
+    .target(
       name: "CommunityMarkdownFeature",
       dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "ImageService", package: "Infrastructure"),
         .product(name: "NukeUI", package: "Nuke"),
+        "AudioPlayerFeature",
         "CommunityMarkdownService",
         "FriendlyUIKit",
         "PhotoViewerFeature",
+        "SyntaxHighlightingService",
+        "VideoPlayerFeature",
       ],
       resources: [
         .process("Resources"),
@@ -455,9 +633,13 @@ let package = Package(
         .product(name: "Markdown", package: "swift-markdown"),
         .product(name: "Sharing", package: "swift-sharing"),
         .product(name: "SwiftNavigation", package: "swift-navigation"),
+        "AudioPlayerFeature",
         "CommunityMarkdownFeature",
         "CommunityMarkdownService",
         "CommunityProfileService",
+        "CommunityService",
+        "FriendlyUIKit",
+        "LinkEditorFeature",
       ],
       resources: [
         .process("Resources"),
@@ -471,6 +653,7 @@ let package = Package(
         "CommunityEditorFeature",
         "CommunityProfileService",
         "FilesApi",
+        "MediaFileService",
       ]
     ),
     .target(
@@ -478,6 +661,7 @@ let package = Package(
       dependencies: [
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesMacros", package: "swift-dependencies"),
+        .product(name: "Models", package: "Domain"),
       ]
     ),
     .target(
@@ -488,12 +672,14 @@ let package = Package(
         "CommunityService",
       ]
     ),
+    .target(name: "CommunityRichTextCoding", dependencies: ["CommunityService"]),
     .target(
       name: "CommunityApiLive",
       dependencies: [
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Networking", package: "Infrastructure"),
         "CommunityApi",
+        "CommunityRichTextCoding",
         "CommunityService",
       ]
     ),
@@ -502,6 +688,7 @@ let package = Package(
       dependencies: [
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "AccountStorageService", package: "Infrastructure"),
+        .product(name: "Models", package: "Domain"),
         "CommunityApi",
         "CommunityService",
       ]
@@ -541,7 +728,17 @@ let package = Package(
         "CommunityProfileService",
         "CommunityService",
         "FilesApi",
+        "FriendsApi",
         "ProfileApi",
+      ]
+    ),
+    .target(
+      name: "CommunityPostListFeature",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "Sharing", package: "swift-sharing"),
+        .product(name: "Models", package: "Domain"),
+        "CommunityService",
       ]
     ),
     .target(
@@ -549,6 +746,7 @@ let package = Package(
       dependencies: [
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesMacros", package: "swift-dependencies"),
+        .product(name: "ImageService", package: "Infrastructure"),
         .product(name: "Models", package: "Domain"),
         .product(name: "NukeUI", package: "Nuke"),
         .product(name: "SwiftNavigation", package: "swift-navigation"),
@@ -557,11 +755,12 @@ let package = Package(
         "CommunityEditorFeature",
         "CommunityMarkdownFeature",
         "CommunityMarkdownService",
+        "CommunityPostListFeature",
         "CommunityProfileService",
         "CommunityService",
         "FriendlyUIKit",
         "PostTranslationService",
-        "ProfileFeature",
+        "VideoPlayerFeature",
       ],
       resources: [
         .process("Resources"),
@@ -580,6 +779,7 @@ let package = Package(
       dependencies: [
         "ActivityRootFeature",
         "CommunityFeature",
+        "ProfileFeature",
       ],
       resources: [
         .process("Resources"),
@@ -868,6 +1068,7 @@ let package = Package(
         "ActivityApiLive",
         "ActivityServiceLive",
         "AddFriendServiceLive",
+        "AudioPlaybackServiceLive",
         "AuthApiLive",
         "CameraPermissionServiceLive",
         "CommunityApiLive",
@@ -883,6 +1084,8 @@ let package = Package(
         "FriendAccessServiceLive",
         "FriendsApiLive",
         "InvitationServiceLive",
+        "MediaFileServiceLive",
+        "MediaSessionServiceLive",
         "NotificationDetailsApiLive",
         "NotificationOpeningServiceLive",
         "PostTranslationServiceLive",
@@ -894,6 +1097,9 @@ let package = Package(
         "PushTokenRegistrationServiceLive",
         "QRPhotoImportServiceLive",
         "QRSessionServiceLive",
+        "SyntaxHighlightingServiceLive",
+        "VideoPlaybackServiceLive",
+        "VideoThumbnailServiceLive",
       ]
     ),
     .testTarget(
@@ -1052,19 +1258,29 @@ let package = Package(
         .product(name: "Nuke", package: "Nuke"),
         "CommunityEditorFeature",
         "CommunityEditorFeatureLive",
+        "CommunityMarkdownFeature",
         "CommunityMarkdownService",
         "CommunityProfileService",
+        "CommunityService",
         "FilesApi",
         "FilesApiLive",
+        "LinkEditorFeature",
+        "MediaFileService",
       ]
     ),
     .testTarget(
       name: "CommunityMarkdownFeatureTests",
       dependencies: [
+        "AudioPlayerFeature",
         "CommunityMarkdownFeature",
         "CommunityMarkdownService",
         "FriendlyUIKit",
+        "MediaFileService",
+        "MediaFileServiceLive",
         "PhotoViewerFeature",
+        "SyntaxHighlightingService",
+        "SyntaxHighlightingServiceLive",
+        "VideoPlayerFeature",
       ]
     ),
   ]

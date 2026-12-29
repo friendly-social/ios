@@ -3,6 +3,7 @@ import FeedApi
 import Foundation
 import Models
 import Networking
+import UserDetailsCoding
 
 struct FeedApiLive: Sendable {
   @Dependency(HTTPClient.self) private var client
@@ -39,47 +40,15 @@ private struct FeedQueueResponse: Decodable {
   struct Entry: Decodable {
     let isRequest: Bool
     let isExtendedNetwork: Bool
-    let commonFriends: [UserDetailsResponse]
-    let details: UserDetailsResponse
+    let commonFriends: [UserDetailsDTO]
+    let details: UserDetailsDTO
 
     func domain() throws -> FeedQueue.Entry {
       try FeedQueue.Entry(
         isRequest: isRequest,
         isExtendedNetwork: isExtendedNetwork,
-        commonFriends: commonFriends.map { try $0.domain() },
-        details: details.domain())
+        commonFriends: commonFriends.map { try $0.userDetails() },
+        details: details.userDetails())
     }
-  }
-}
-
-private struct UserDetailsResponse: Decodable {
-  let id: Int64
-  let accessHash: String
-  let nickname: String
-  let description: String
-  let interests: [String]
-  let avatar: FileDescriptorResponse?
-  let socialLink: String?
-  let email: String?
-
-  func domain() throws -> UserDetails {
-    try UserDetails(
-      id: UserId(id),
-      accessHash: UserAccessHash(accessHash),
-      nickname: Nickname(nickname),
-      description: UserDescription(description),
-      interests: interests.map(Interest.init),
-      avatar: avatar?.domain(),
-      socialLink: socialLink.map(SocialLink.init),
-      email: email)
-  }
-}
-
-private struct FileDescriptorResponse: Decodable {
-  let id: Int64
-  let accessHash: String
-
-  func domain() throws -> FileDescriptor {
-    try FileDescriptor(id: FileId(id), accessHash: FileAccessHash(accessHash))
   }
 }

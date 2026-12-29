@@ -63,6 +63,9 @@ private extension NotificationOpeningServiceLive {
     case let .reply(id, accessHash):
       let descriptor = PostDescriptor(id: id, accessHash: accessHash)
       return .discussion(try await activity.openReply(descriptor, session))
+    case let .mention(id, accessHash):
+      let descriptor = PostDescriptor(id: id, accessHash: accessHash)
+      return .discussion(try await activity.openThread(descriptor, session))
     }
   }
 

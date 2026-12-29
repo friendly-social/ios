@@ -8,6 +8,65 @@ import Testing
 
 @MainActor
 struct CommunityPostTranslationTests {
+  @Test func downloadedLanguagesResumeTheOriginalTranslation() async throws {
+    let calls = TranslationCalls()
+    let model = makeModel(service: translationService(
+      load: { _ in .init(detectedLanguages: [.english]) },
+      translate: { input, language in
+        await calls.record(input.source)
+        if await calls.count == 1 { throw PostTranslationError.downloadRequired }
+        return .init(
+          detectedLanguages: [.english],
+          translations: [language: translationSegments("Привет мир")],
+          selection: .translated(language)
+        )
+      }
+    ))
+    await model.load(content("Hello world"))
+    #expect(!model.isBusy)
+    await model.cycleLanguage()
+    let first = try #require(model.requestID)
+    await model.translateRequested(first)
+    let download = try #require(model.downloadID)
+    model.translationFailed(first)
+    #expect(model.isBusy)
+    model.languagesPrepared(download)
+    await model.translateRequested(try #require(model.requestID))
+    #expect(model.languageLabel == "RU")
+    #expect(model.isTranslated)
+    #expect(!model.isBusy)
+    #expect(await calls.count == 2)
+  }
+
+  @Test func decliningDownloadAllowsAnotherTapWithoutReloading() async throws {
+    let model = try await pendingDownload()
+    let download = try #require(model.downloadID)
+    await model.cycleLanguage()
+    #expect(model.downloadID == download)
+    model.downloadCancelled(download)
+    #expect(!model.isBusy)
+    #expect(model.languageLabel == "EN")
+    #expect(!model.isTranslated)
+    await model.cycleLanguage()
+    await model.translateRequested(try #require(model.requestID))
+    let retry = try #require(model.downloadID)
+    #expect(retry != download)
+    model.languagesPrepared(retry)
+    await model.translateRequested(try #require(model.requestID))
+    #expect(!model.isBusy)
+    #expect(model.languageLabel == "EN")
+  }
+
+  @Test func lateDownloadCannotTranslateAnotherPost() async throws {
+    let model = try await pendingDownload()
+    let download = try #require(model.downloadID)
+    await model.load(content("Another post"))
+    model.languagesPrepared(download)
+    #expect(!model.isBusy)
+    #expect(model.content?.source == "Another post")
+    #expect(!model.isTranslated)
+  }
+
   @Test func stalledTranslationTimesOutAndRejectsLateResult() async throws {
     try await withMainSerialExecutor {
       let gate = TranslationGate()
@@ -317,6 +376,17 @@ struct CommunityPostTranslationTests {
 }
 
 private extension CommunityPostTranslationTests {
+  private func pendingDownload() async throws -> CommunityPostTranslationViewModel {
+    let model = makeModel(service: translationService(
+      load: { _ in .init(detectedLanguages: [.english]) },
+      translate: { _, _ in throw PostTranslationError.downloadRequired }
+    ))
+    await model.load(content("Hello world"))
+    await model.cycleLanguage()
+    await model.translateRequested(try #require(model.requestID))
+    return model
+  }
+
   private func translationService(
     load: @escaping @Sendable (PostTranslationInput) async -> PostTranslation?,
     translate: @escaping @Sendable (PostTranslationInput, PostTranslationLanguage) async throws -> PostTranslation = { _, _ in

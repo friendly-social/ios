@@ -11,9 +11,28 @@ struct PostTranslationServiceTests {
     expectNoDifference(PostTranslationLanguage.russian.next, .english)
   }
 
+  @Test(arguments: ["", " https://youtu.be/1j5oW7hOaKI"])
+  func downloadableEnglishPostOffersTranslationBeforeInstallation(suffix: String) async throws {
+    let availability = LanguageInstallation()
+    await availability.setInstalled(false)
+    let service = PostTranslationServiceLive(
+      languageStatus: { await availability.isInstalled ? .installed : .supported },
+      translateSegments: { _, _, _ in [AttributedString("Перевод")] }
+    )
+    let source = try input("For the Russian folks, whatever this meme says" + suffix)
+    let initial = try #require(await service.load(source))
+    #expect(initial.detectedLanguages == [.english])
+    await #expect(throws: PostTranslationError.downloadRequired) {
+      try await service.translate(source, to: .russian)
+    }
+    await availability.setInstalled(true)
+    let result = try await service.translate(source, to: .russian)
+    #expect(result.selection == .translated(.russian))
+  }
+
   @Test func unavailableDeviceDoesNotOfferTranslation() async throws {
     let service = PostTranslationServiceLive(
-      languagesInstalled: { false },
+      languageStatus: { .unsupported },
       translateSegments: { segments, _, _ in
         Issue.record("Unavailable translation must not start")
         return segments
@@ -27,7 +46,9 @@ struct PostTranslationServiceTests {
 
   @Test func availabilityIsRecheckedForCachedPosts() async throws {
     let availability = LanguageInstallation()
-    let service = PostTranslationServiceLive(languagesInstalled: { await availability.isInstalled })
+    let service = PostTranslationServiceLive(
+      languageStatus: { await availability.isInstalled ? .installed : .unsupported }
+    )
     let source = try input("This release improves performance.")
     #expect(await service.load(source) != nil)
     await availability.setInstalled(false)
@@ -39,7 +60,7 @@ struct PostTranslationServiceTests {
   @Test func translationFailureDoesNotPoisonNextRequest() async throws {
     let attempts = TranslationAttempts()
     let service = PostTranslationServiceLive(
-      languagesInstalled: { true },
+      languageStatus: { .installed },
       translateSegments: { segments, _, _ in
         if await attempts.next() == 1 { throw PostTranslationError.failed }
         return segments.map { _ in AttributedString("Перевод готов") }
@@ -57,7 +78,9 @@ struct PostTranslationServiceTests {
 
   @Test func availabilityCanDisappearBetweenLoadAndTranslation() async throws {
     let availability = LanguageInstallation()
-    let service = PostTranslationServiceLive(languagesInstalled: { await availability.isInstalled })
+    let service = PostTranslationServiceLive(
+      languageStatus: { await availability.isInstalled ? .installed : .unsupported }
+    )
     let source = try input("This release improves performance.")
     #expect(await service.load(source) != nil)
     await availability.setInstalled(false)
@@ -71,7 +94,7 @@ struct PostTranslationServiceTests {
   @Test func cancelledTranslationDoesNotCacheLateCompletion() async throws {
     let gate = SuspendedTranslation()
     let service = PostTranslationServiceLive(
-      languagesInstalled: { true },
+      languageStatus: { .installed },
       translateSegments: { segments, _, _ in await gate.wait(); return segments })
     let source = try input("This release improves performance.")
     let operation = Task { try await service.translate(source, to: .russian) }
@@ -153,7 +176,7 @@ struct PostTranslationServiceTests {
   }
 
   @Test func sameLanguageKeepsExactOriginalAndRestoresSelection() async throws {
-    let service = PostTranslationServiceLive(languagesInstalled: { true })
+    let service = PostTranslationServiceLive(languageStatus: { .installed })
     let source = "В этой версии **исправлены ошибки** и улучшена производительность."
     let translated = try await service.translate(try input(source), to: .russian)
     expectNoDifference(translated.translations[.russian], try input(source).segments)

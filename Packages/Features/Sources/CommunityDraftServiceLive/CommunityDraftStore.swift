@@ -1,12 +1,18 @@
 import CommunityDraftService
+import CommunityMarkdownService
+import CommunityService
 import Foundation
 
 actor CommunityDraftStore {
   private let directory: URL
+  private let readsLegacyReplies: Bool
   private var revokedSessions: Set<String> = []
   private var observers: [UUID: Observer] = [:]
 
-  init(directory: URL) { self.directory = directory }
+  init(directory: URL, readsLegacyReplies: Bool = false) {
+    self.directory = directory
+    self.readsLegacyReplies = readsLegacyReplies
+  }
 
   func updates(accountID: Int64, sessionID: String) throws -> AsyncStream<String?> {
     let value = try load(accountID: accountID, sessionID: sessionID)?.content
@@ -22,32 +28,34 @@ actor CommunityDraftStore {
 
   func load(accountID: Int64, sessionID: String) throws -> CommunityDraftSnapshot<String>? {
     try check(sessionID)
-    guard let draft = try read(accountID) else { return nil }
+    let file = url(accountID)
+    guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+    let data = try Data(contentsOf: file)
+    if readsLegacyReplies, let legacy = try? JSONDecoder().decode(ReplyDraft.self, from: data) {
+      guard legacy.version == 2 else { throw CocoaError(.fileReadCorruptFile) }
+      guard legacy.sessionID == sessionID else { return nil }
+      switch legacy.content {
+      case let .plainText(text): return .init(content: MarkdownLiteral.encode(text))
+      case let .markdown(source): return .init(content: source)
+      }
+    }
+    let draft = try JSONDecoder().decode(Draft.self, from: data)
     guard draft.version == 1 else { throw CocoaError(.fileReadCorruptFile) }
     guard draft.sessionID == sessionID else { return nil }
-    return .init(content: draft.markdown, cursor: draft.cursor)
+    return .init(
+      content: draft.markdown,
+      cursor: draft.cursor,
+      entities: draft.entities,
+      isPrivate: !readsLegacyReplies && draft.isPrivate
+    )
   }
 
   func save(_ snapshot: CommunityDraftSnapshot<String>, accountID: Int64, sessionID: String) throws {
     try check(sessionID)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    let data = try JSONEncoder().encode(Draft(sessionID: sessionID, markdown: snapshot.content, cursor: snapshot.cursor))
+    let data = try JSONEncoder().encode(Draft(sessionID: sessionID, snapshot: snapshot))
     try data.write(to: url(accountID), options: .atomic)
     notify(accountID: accountID, sessionID: sessionID, value: snapshot.content)
-  }
-
-  func loadReply(accountID: Int64, sessionID: String) throws -> CommunityDraftSnapshot<CommunityReplyDraft>? {
-    try check(sessionID)
-    let file = url(accountID)
-    guard FileManager.default.fileExists(atPath: file.path) else { return nil }
-    let data = try Data(contentsOf: file)
-    if let draft = try? JSONDecoder().decode(ReplyDraft.self, from: data) {
-      guard draft.version == 2 else { throw CocoaError(.fileReadCorruptFile) }
-      return draft.sessionID == sessionID ? .init(content: draft.content) : nil
-    }
-    let draft = try JSONDecoder().decode(Draft.self, from: data)
-    guard draft.version == 1 else { throw CocoaError(.fileReadCorruptFile) }
-    return draft.sessionID == sessionID ? .init(content: .markdown(draft.markdown), cursor: draft.cursor) : nil
   }
 
   func remove(accountID: Int64, sessionID: String) throws {
@@ -74,12 +82,16 @@ actor CommunityDraftStore {
     let sessionID: String
     let markdown: String
     let cursor: Int?
+    let isPrivate: Bool
+    let entities: [String: CommunityRichText.Entity]
 
-    init(sessionID: String, markdown: String, cursor: Int? = nil) {
+    init(sessionID: String, snapshot: CommunityDraftSnapshot<String>) {
       self.version = 1
       self.sessionID = sessionID
-      self.markdown = markdown
-      self.cursor = cursor
+      markdown = snapshot.content
+      cursor = snapshot.cursor
+      entities = snapshot.entities
+      isPrivate = snapshot.isPrivate
     }
 
     init(from decoder: any Decoder) throws {
@@ -87,11 +99,16 @@ actor CommunityDraftStore {
       version = try values.decode(Int.self, forKey: .version)
       sessionID = try values.decode(String.self, forKey: .sessionID)
       markdown = try values.decode(String.self, forKey: .markdown)
+      isPrivate = try values.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
+      entities = try values.decodeIfPresent(
+        [String: CommunityRichText.Entity].self,
+        forKey: .entities
+      ) ?? [:]
       cursor = try? values.decode(Int.self, forKey: .cursor)
     }
 
     private enum CodingKeys: String, CodingKey {
-      case version, sessionID, markdown, cursor
+      case version, sessionID, markdown, cursor, entities, isPrivate
     }
   }
 
@@ -127,11 +144,5 @@ private extension CommunityDraftStore {
 
   private func url(_ accountID: Int64) -> URL {
     directory.appending(component: "\(accountID)-new-post.json")
-  }
-
-  private func read(_ accountID: Int64) throws -> Draft? {
-    let url = url(accountID)
-    guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-    return try JSONDecoder().decode(Draft.self, from: Data(contentsOf: url))
   }
 }

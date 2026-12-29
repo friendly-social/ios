@@ -43,10 +43,19 @@ public struct CommunityDrafts {
 }
 
 public struct CommunityDraftSnapshot<Content> {
+  public let isPrivate: Bool
   public let content: Content
   public let cursor: Int?
+  public let entities: [String: CommunityRichText.Entity]
 
-  public init(content: Content, cursor: Int? = nil) {
+  public init(
+    content: Content,
+    cursor: Int? = nil,
+    entities: [String: CommunityRichText.Entity] = [:],
+    isPrivate: Bool = false
+  ) {
+    self.isPrivate = isPrivate
+    self.entities = entities
     self.content = content
     self.cursor = cursor
   }

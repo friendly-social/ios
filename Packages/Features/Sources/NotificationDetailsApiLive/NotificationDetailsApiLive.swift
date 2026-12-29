@@ -11,10 +11,7 @@ struct NotificationDetailsApiLive: Sendable {
 
   func content(id: Int64, session: NotificationSession) async throws -> NotificationContent {
     let response = try await response(id: id, session: session)
-    return NotificationContent(
-      details: response.notification(using: files),
-      target: response.target
-    )
+    return response.content(using: files)
   }
 }
 

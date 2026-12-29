@@ -25,6 +25,9 @@ public final class ActivityViewModel {
   private var session: CommunitySession?
   private var generation = 0
   private var hasLoaded = false
+  private(set) var isMarkingAllRead = false
+  private(set) var markAllFailed = false
+  private var readThroughID: Int64?
   private var readIDs: Set<Int64> = []
   private let onUnauthorized: () -> Void
 
@@ -101,6 +104,29 @@ public final class ActivityViewModel {
     }
   }
 
+  func markAllRead() async {
+    guard let session, profile.isCurrentSession(session), !isMarkingAllRead else { return }
+    let newest = events.map(\.id).max()
+    let requestGeneration = generation
+    isMarkingAllRead = true
+    markAllFailed = false
+    defer { if self.session == session { isMarkingAllRead = false } }
+    do {
+      try await service.markAllRead(session: session)
+      guard self.session == session, profile.isCurrentSession(session) else { return }
+      if let newest { readThroughID = max(readThroughID ?? newest, newest) }
+      events = merged(events)
+      if isLoading || isLoadingMore || generation != requestGeneration || newest == nil {
+        generation += 1
+        isLoading = false
+        isLoadingMore = false
+        await load()
+      }
+    } catch {
+      handle(error, session: session) { markAllFailed = true }
+    }
+  }
+
   public func didRead(_ id: Int64, session: CommunitySession) {
     guard self.session == session, profile.isCurrentSession(session) else { return }
     readIDs.insert(id)
@@ -169,7 +195,9 @@ private extension ActivityViewModel {
     return source.compactMap { event in
       guard seen.insert(event.id).inserted else { return nil }
       var event = event
-      if readIDs.contains(event.id) { event.isRead = true }
+      if readIDs.contains(event.id) || readThroughID.map({ event.id <= $0 }) == true {
+        event.isRead = true
+      }
       return event
     }.sorted { $0.date == $1.date ? $0.id > $1.id : $0.date > $1.date }
   }
@@ -190,6 +218,9 @@ private extension ActivityViewModel {
     self.session = session
     events = []
     readIDs = []
+    readThroughID = nil
+    markAllFailed = false
+    isMarkingAllRead = false
     nextID = nil
     destination = nil
     hasLoaded = false

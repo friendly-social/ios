@@ -1,5 +1,4 @@
 import CommunityEditorFeature
-import CommunityMarkdownService
 import CommunityProfileService
 import CommunityService
 import Dependencies
@@ -30,7 +29,7 @@ public final class CommunityEditViewModel: Identifiable {
     self.post = post
     self.onUnauthorized = onUnauthorized
     self.onSaved = onSaved
-    editor = CommunityEditorViewModel(source: post.text ?? "")
+    editor = CommunityEditorViewModel(rich: post.rich ?? .init(markdown: ""))
   }
 
   func start() {
@@ -45,9 +44,14 @@ public final class CommunityEditViewModel: Identifiable {
     }
   }
 
-  public var hasChanges: Bool { editor.markdown != post.text }
+  public var hasChanges: Bool { editor.richText != post.rich }
+  var needsPrivateRecipient: Bool {
+    post.isPrivate && post.rich?.entities.isEmpty == false && editor.richText.entities.isEmpty
+  }
+
   public var canSave: Bool {
-    post.text != nil && hasChanges && editor.canPublish && !isSaving && !isSaved
+    !needsPrivateRecipient && post.text != nil && hasChanges && editor.canPublish && !isSaving
+      && !isSaved
       && isCurrentSession()
   }
 
@@ -68,7 +72,7 @@ public final class CommunityEditViewModel: Identifiable {
     isSaving = true
     error = nil
     requiresRetryConfirmation = false
-    let rich = editedRichText()
+    let rich = editor.richText
     defer { isSaving = false }
     do {
       let updated = try await service.edit(id: post.id, rich: rich)
@@ -95,12 +99,3 @@ public final class CommunityEditViewModel: Identifiable {
 }
 
 extension CommunityEditViewModel: HashableObject {}
-
-private extension CommunityEditViewModel {
-  func editedRichText() -> CommunityRichText {
-    let markdown = editor.markdown
-    let identifiers = CommunityEntityReferences(source: markdown).ids
-    let entities = post.rich?.entities.filter { identifiers.contains($0.key) } ?? [:]
-    return .init(markdown: markdown, entities: entities)
-  }
-}

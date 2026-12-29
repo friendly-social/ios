@@ -10,6 +10,7 @@ public struct ActivityService: Sendable {
   public var openReply: @Sendable (PostDescriptor, CommunitySession) async throws -> ActivityDiscussion
   public var hasNewUnreads: @Sendable (CommunitySession) async throws -> Bool
   public var acknowledgeUnreads: @Sendable (CommunitySession) async throws -> Void
+  public var markAllRead: @Sendable (_ session: CommunitySession) async throws -> Void
   public var markRead: @Sendable (Int64, CommunitySession) async throws -> Void
 }
 

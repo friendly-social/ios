@@ -13,7 +13,7 @@ struct CommunityThreadLayoutTests {
     let fixture = ShortReplyFixture()
     var service = CommunityService()
     service.markRead = { _ in }
-    service.reply = { target, text in await fixture.send(text, to: target) }
+    service.reply = { target, text in await fixture.send(text.markdown, to: target.post) }
     service.details = { await fixture.details($0) }
     let model = makeDetailModel(post: await fixture.details(.init(id: 1, accessHash: "hash")).post,
       service: service)
@@ -43,7 +43,8 @@ private extension CommunityThreadLayoutTests {
     _ model: CommunityPostDetailViewModel, appearance: UIUserInterfaceStyle
   ) async throws -> UIImage {
     let view = CommunityPostDetailView(
-      model: model, currentUser: nil, avatarURL: { _ in URL(fileURLWithPath: "/unused") })
+      model: model, currentUser: nil, avatarURL: { _ in URL(fileURLWithPath: "/unused") },
+      author: { _, _ in EmptyView() })
       .font(.body)
       .environment(\.dynamicTypeSize, .large)
       .environment(\.locale, Locale(identifier: "en_US"))

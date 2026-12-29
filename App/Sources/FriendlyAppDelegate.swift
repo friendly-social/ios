@@ -39,13 +39,7 @@ private extension FriendlyAppDelegate {
   nonisolated private static func selection(
     from response: UNNotificationResponse
   ) -> NotificationSelection? {
-    guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-          let rawID = response.notification.request.content.userInfo["id"] as? String,
-          let id = Int64(rawID), id > 0 else { return nil }
-    let encoded = response.notification.request.content.userInfo["friendly.context"] as? String
-    let context = encoded.flatMap {
-      try? JSONDecoder().decode(NotificationContext.self, from: Data($0.utf8))
-    }
-    return NotificationSelection(id: id, context: context)
+    guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return nil }
+    return NotificationSelection(userInfo: response.notification.request.content.userInfo)
   }
 }

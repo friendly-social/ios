@@ -5,9 +5,7 @@ import CommunityService
 enum ActivityPreview {
   static func parts(_ rich: CommunityRichText?, accountID: Int64) -> [ActivityEvent.PreviewPart] {
     guard let rich else { return [] }
-    let mentions = rich.entities.mapValues { entity in
-      switch entity { case let .mention(owner): owner.nickname }
-    }
+    let mentions = rich.entities.mentionNames
     guard let document = try? MarkdownDocument(source: rich.markdown, mentions: mentions) else {
       return [.init(text: String(rich.markdown.prefix(ActivityPreviewBuilder.limit)))]
     }

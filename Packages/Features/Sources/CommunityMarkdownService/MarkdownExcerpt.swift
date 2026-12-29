@@ -29,7 +29,14 @@ public struct MarkdownExcerpt: Sendable {
         case let .quote(children): kind = .quote(blocks(children))
         case let .list(items):
           kind = .list(listItems(items))
-        case let .code(language, text): kind = .code(language: language, text: trim(text))
+        case let .code(language, text):
+          let visible = trim(text)
+          let original = block.originalCode ?? (visible == text ? nil : text)
+          result.append(
+            .init(
+              id: block.id, kind: .code(language: language, text: visible), originalCode: original
+            ))
+          continue
         case let .unsupported(text): kind = .unsupported(trim(text))
         case .divider: kind = .divider
         case let .table(table):
@@ -69,7 +76,7 @@ public struct MarkdownExcerpt: Sendable {
           result.append(.init(id: inline.id, kind: .text(visibleText(text))))
         case let .mention(name, entityID):
           result.append(.init(id: inline.id, kind: .mention(visibleText(name), entityID: entityID)))
-        case .image:
+        case .image, .media:
           guard images > Constants.zero else { truncated = true; break }
           images -= Constants.one
           result.append(inline)

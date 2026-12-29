@@ -143,7 +143,9 @@ public struct HTTPClient: Sendable {
     try await send(request, decoding: Response.self, using: decoder)
   }
 
-  public func upload(_ request: Request, data: Data) async throws -> HTTPResponse {
+  public func upload(
+    _ request: Request, data: Data, progress: HTTPTransport.Progress? = nil
+  ) async throws -> HTTPResponse {
     var url = baseURL.appending(path: request.path)
     if !request.query.isEmpty {
       url.append(queryItems: request.query)
@@ -152,6 +154,10 @@ public struct HTTPClient: Sendable {
     urlRequest.httpMethod = request.method.rawValue
     for (name, value) in request.headers {
       urlRequest.setValue(value, forHTTPHeaderField: name)
+    }
+    if let progress {
+      return try await transport.uploadWithProgress(
+        request: urlRequest, data: data, progress: progress)
     }
     return try await transport.upload(urlRequest, data)
   }

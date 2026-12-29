@@ -1,4 +1,5 @@
-import CommunityMarkdownService
+@testable import CommunityMarkdownService
+import CoreGraphics
 import Foundation
 import Testing
 
@@ -17,6 +18,62 @@ struct MarkdownCodecTests {
   @Test(arguments: ["# Заголовок", "![alt](https://example.com/a.png)", "| a | b |\n|---|---|", "<audio src='x'>", "<img src='https://example.com/a.png'>", "42. list", "---"])
   func complexSourceIsProtected(source: String) {
     #expect(codec.requiresSourceEditing(source))
+  }
+
+  @Test(arguments: [MarkdownMedia.Attachment.audio, .video])
+  func attachedMediaRoundTripsThroughWebMarkup(_ attachment: MarkdownMedia.Attachment) throws {
+    let address = "https://example.com/media?a=1&b=2"
+    let source = try #require(attachment.markdown(for: address))
+    let document = try MarkdownDocument(source: source)
+    guard case let .paragraph(inlines) = document.blocks.first?.kind,
+          case let .media(media) = inlines.first?.kind else {
+      Issue.record("Expected a media block")
+      return
+    }
+    #expect(media.url.absoluteString == address)
+    #expect(media.kind == (attachment == .audio ? .audio : .video))
+    #expect(attachment.markdown(for: "file:///tmp/media") == nil)
+    #expect(
+      MarkdownExcerpt(document: try MarkdownDocument(source: source + "\n\n" + source))
+        .isTruncated)
+  }
+
+  @Test func videoPosterPreservesDimensionsAndEscapesMetadata() throws {
+    let source = "https://api.getfriend.ly/files/download/1/video"
+    let poster = try #require(
+      URL(string: "https://api.getfriend.ly/files/download/2/frame?a=1&b=2"))
+    let size = CGSize(width: 360, height: 640)
+    let markup = try #require(MarkdownMedia.Attachment.video.markdown(
+      for: source, poster: poster, size: size))
+    #expect(markup.contains("&amp;"))
+    let document = try MarkdownDocument(source: markup)
+    guard case let .paragraph(items) = document.blocks.first?.kind,
+      case let .media(media) = items.first?.kind else {
+      Issue.record("Expected a video block")
+      return
+    }
+    #expect(media.poster == poster)
+    #expect(media.videoSize == size)
+    #expect(media.url.absoluteString == source)
+  }
+
+  @Test func unsafePosterAndExtremeDimensionsCannotBreakVideoLayout() throws {
+    let markup = "<video src='https://example.org/a' poster='file:///a' width='1' height='9000'/>"
+    let media = try #require(MarkdownMedia.html(markup))
+    #expect(media.poster == nil)
+    #expect(media.videoSize == nil)
+  }
+
+  @Test func standaloneYouTubeLinkBecomesMedia() throws {
+    let url = "https://youtu.be/dQw4w9WgXcQ"
+    let document = try MarkdownDocument(source: url)
+    guard case let .paragraph(inlines) = document.blocks.first?.kind,
+          case let .media(media) = inlines.first?.kind else {
+      Issue.record("Expected a YouTube preview")
+      return
+    }
+    #expect(media.kind == .youtube("dQw4w9WgXcQ"))
+    #expect(try MarkdownDocument(source: "Watch " + url).plainText == "Watch " + url)
   }
 
   @Test func unsafeLinksAreRejected() {

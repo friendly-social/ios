@@ -4,58 +4,56 @@ import Models
 import NotificationDetailsApi
 
 struct NotificationDetailsResponse: Decodable {
-  let target: NotificationTarget?
-  private let details: NotificationDetails
-  private let sender: User
+  private let event: Event
 
   init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
-    switch try container.decode(Kind.self, forKey: .type) {
+    let kind = try container.decode(Kind.self, forKey: .type)
+    switch kind {
     case .newRequest:
-      let sender = try container.decode(User.self, forKey: .from)
-      let isMutual = try container.decode(Bool.self, forKey: .isMutual)
-      details = .friendRequest(nickname: sender.nickname, isMutual: isMutual)
-      target = Self.profileTarget(for: sender)
-      self.sender = sender
-    case .newReply:
+      event = try .request(
+        container.decode(User.self, forKey: .from),
+        isMutual: container.decode(Bool.self, forKey: .isMutual)
+      )
+    case .newReply, .mention:
       let post = try container.decode(Post.self, forKey: .post)
-      guard post.type == .plain else { throw NotificationDetailsError.invalidResponse }
-      details = .reply(nickname: post.owner.nickname, text: post.rich.preview)
-      target = Self.replyTarget(for: post)
-      sender = post.owner
+      guard post.type != .deleted else { throw NotificationDetailsError.invalidResponse }
+      event = kind == .mention ? .mention(post) : .reply(post)
     }
   }
 
-  func notification(using files: FilesApi) -> NotificationDetails {
-    let image = senderImage(using: files)
-    switch details {
-    case let .friendRequest(nickname, isMutual, _):
-      return .friendRequest(nickname: nickname, isMutual: isMutual, senderImage: image)
-    case let .reply(nickname, text, _):
-      return .reply(nickname: nickname, text: text, senderImage: image)
+  func content(using files: FilesApi) -> NotificationContent {
+    switch event {
+    case let .request(sender, isMutual):
+      return .init(
+        details: .friendRequest(
+          nickname: sender.nickname,
+          isMutual: isMutual,
+          senderImage: sender.image(using: files)
+        ),
+        target: sender.profileTarget
+      )
+    case let .reply(post):
+      return post.content(
+        using: files,
+        details: NotificationDetails.reply,
+        target: NotificationTarget.reply
+      )
+    case let .mention(post):
+      return post.content(
+        using: files,
+        details: NotificationDetails.mention,
+        target: NotificationTarget.mention
+      )
     }
   }
 }
 
 private extension NotificationDetailsResponse {
-  private static func profileTarget(for user: User) -> NotificationTarget? {
-    guard let id = user.id, id > 0, let hash = user.accessHash,
-          let accessHash = try? UserAccessHash(hash) else { return nil }
-    return .profile(id: UserId(id), accessHash: accessHash)
-  }
-
-  private static func replyTarget(for post: Post) -> NotificationTarget? {
-    guard let id = post.id, id > 0,
-          let hash = post.accessHash, !hash.isEmpty else { return nil }
-    return .reply(id: id, accessHash: hash)
-  }
-
-  private func senderImage(using files: FilesApi) -> NotificationSenderImage? {
-    guard let senderID = sender.id, senderID > 0,
-          let avatar = sender.avatar, avatar.id > 0,
-          let hash = try? FileAccessHash(avatar.accessHash) else { return nil }
-    let file = FileDescriptor(id: FileId(avatar.id), accessHash: hash)
-    return NotificationSenderImage(senderID: senderID, url: files.downloadURL(for: file))
+  private enum Event {
+    case request(User, isMutual: Bool)
+    case reply(Post)
+    case mention(Post)
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -65,6 +63,7 @@ private extension NotificationDetailsResponse {
   private enum Kind: String, Decodable {
     case newRequest = "new_request"
     case newReply = "new_reply"
+    case mention
   }
 
   private struct User: Decodable {
@@ -81,6 +80,20 @@ private extension NotificationDetailsResponse {
       avatar = try? container.decode(Avatar.self, forKey: .avatar)
     }
 
+    var profileTarget: NotificationTarget? {
+      guard let id, id > 0, let accessHash, let hash = try? UserAccessHash(accessHash) else {
+        return nil
+      }
+      return .profile(id: UserId(id), accessHash: hash)
+    }
+
+    func image(using files: FilesApi) -> NotificationSenderImage? {
+      guard let id, id > 0, let avatar, avatar.id > 0,
+            let hash = try? FileAccessHash(avatar.accessHash) else { return nil }
+      let file = FileDescriptor(id: FileId(avatar.id), accessHash: hash)
+      return .init(senderID: id, url: files.downloadURL(for: file))
+    }
+
     private enum CodingKeys: String, CodingKey { case id, accessHash, nickname, avatar }
   }
 
@@ -93,9 +106,26 @@ private extension NotificationDetailsResponse {
     enum Kind: String, Decodable { case plain, deleted }
     let id: Int64?
     let accessHash: String?
-    let type: Kind
+    let type: Kind?
     let owner: User
     let rich: Rich
+
+    func content(
+      using files: FilesApi,
+      details: (String, String, NotificationSenderImage?) -> NotificationDetails,
+      target: (Int64, String) -> NotificationTarget
+    ) -> NotificationContent {
+      let destination: NotificationTarget?
+      if let id, id > 0, let accessHash, !accessHash.isEmpty {
+        destination = target(id, accessHash)
+      } else {
+        destination = nil
+      }
+      return .init(
+        details: details(owner.nickname, rich.preview, owner.image(using: files)),
+        target: destination
+      )
+    }
   }
 
   private struct Rich: Decodable {

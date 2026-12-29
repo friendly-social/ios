@@ -36,7 +36,7 @@ struct CommunityThreadTests {
     let submission = ThreadSubmission()
     var service = CommunityService()
     service.markRead = { _ in }
-    service.reply = { target, _ in await submission.send(to: target) }
+    service.reply = { target, _ in await submission.send(to: target.post) }
     service.details = { descriptor in
       .init(post: post(descriptor.id), upstream: (1..<descriptor.id).map(post),
             replies: .init(data: [], nextId: nil))
@@ -52,6 +52,44 @@ struct CommunityThreadTests {
     #expect(model.upstream.map(\.id) == [1, 2])
     #expect(model.pendingReplies.isEmpty)
     model.stop()
+  }
+
+  @Test(arguments: [false, true], [false, true])
+  func sendsWebContinuationRule(nested: Bool, hasReplies: Bool) async throws {
+    let parent = post(nested ? 2 : 1)
+    var service = CommunityService()
+    service.markRead = { _ in }
+    service.details = { _ in
+      .init(
+        post: parent,
+        upstream: nested ? [post(1)] : [],
+        replies: .init(data: hasReplies ? [.single(post(3))] : [], nextId: nil)
+      )
+    }
+    service.reply = { target, _ in
+      #expect(target.post == parent.descriptor)
+      #expect(target.continueThread == (nested && !hasReplies))
+      return post(99).descriptor
+    }
+    let model = makeDetailModel(post: parent, service: service)
+    defer { model.stop() }
+    await model.load()
+    try await publish("Hello", in: model)
+  }
+
+  @Test func earlyReplyFetchesUnknownParentChain() async throws {
+    var service = CommunityService()
+    service.markRead = { _ in }
+    service.details = { descriptor in
+      .init(post: post(descriptor.id), upstream: [post(1)], replies: .init(data: [], nextId: nil))
+    }
+    service.reply = { target, _ in
+      #expect(target.continueThread)
+      return post(3).descriptor
+    }
+    let model = makeDetailModel(post: post(2), service: service)
+    defer { model.stop() }
+    try await publish("Hello", in: model)
   }
 
   @Test func selectingThreadDescendantIncludesEveryPrecedingPost() async {

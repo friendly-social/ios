@@ -33,6 +33,10 @@ public struct MarkdownCodec: Sendable {
     return text.runs.map { encode($0, in: text) }.joined()
   }
 
+  package static func isPlainTextLink(_ url: URL, label: String) -> Bool {
+    url == URL(string: label) || url == URL(string: "http://" + label)
+  }
+
   public static func isAllowedLink(_ url: URL) -> Bool {
     ["http", "https"].contains(url.scheme?.lowercased() ?? "") && url.host != nil
   }

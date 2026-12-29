@@ -33,6 +33,12 @@ struct ActivityServiceLive: Sendable {
     try validate(session)
   }
 
+  func markAllRead(session: CommunitySession) async throws {
+    try validate(session)
+    try await api.markAllRead(credentials: credentials(session))
+    try validate(session)
+  }
+
   func markRead(_ id: Int64, session: CommunitySession) async throws {
     try validate(session)
     try await api.markRead(id, credentials(session))

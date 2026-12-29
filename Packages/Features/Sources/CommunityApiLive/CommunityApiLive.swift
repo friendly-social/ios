@@ -1,4 +1,5 @@
 import CommunityApi
+import CommunityRichTextCoding
 import CommunityService
 import Dependencies
 import Foundation
@@ -9,12 +10,20 @@ public struct CommunityApiLive: Sendable {
   private static let logger = Logger(subsystem: "ly.getfriend.community", category: "HTTP")
   @Dependency(HTTPClient.self) private var client
 
-  public func publish(_ text: String, replyTo: PostDescriptor? = nil, credentials: CommunityCredentials) async throws -> PostDescriptor {
-    struct Reply: Encodable { let post: PostDescriptor; let continueThread: Bool }
-    struct Body: Encodable { let rich: RichPayload; let replyTo: Reply? }
+  public func publish(
+    _ rich: CommunityRichText,
+    isPrivate: Bool = false,
+    replyTo: CommunityReplyTarget? = nil,
+    credentials: CommunityCredentials
+  ) async throws -> PostDescriptor {
+    struct Body: Encodable {
+      let rich: CommunityRichTextPayload
+      let replyTo: CommunityReplyTarget?
+      let `private`: Bool?
+    }
     var request = request(path: "community", method: .post, credentials: credentials)
-    let reply = replyTo.map { Reply(post: $0, continueThread: false) }
-    try request.encode(Body(rich: .init(.init(markdown: text)), replyTo: reply))
+    let body = Body(rich: .init(rich), replyTo: replyTo, private: replyTo == nil ? isPrivate : nil)
+    try request.encode(body)
     do {
       let response = try await perform(request)
       return try client.decode(response)
@@ -26,12 +35,20 @@ public struct CommunityApiLive: Sendable {
     }
   }
 
+  func share(post: PostDescriptor, credentials: CommunityCredentials) async throws {
+    try await shareAction("share", post: post, credentials: credentials)
+  }
+
+  func unshare(post: PostDescriptor, credentials: CommunityCredentials) async throws {
+    try await shareAction("unshare", post: post, credentials: credentials)
+  }
+
   public func edit(
     id: Int64,
     text: CommunityRichText,
     credentials: CommunityCredentials
   ) async throws -> CommunityPost {
-    struct Field: Encodable { let value: RichPayload }
+    struct Field: Encodable { let value: CommunityRichTextPayload }
     struct Body: Encodable { let rich: Field }
     var request = request(path: "community/\(id)/edit", method: .post, credentials: credentials)
     try request.encode(Body(rich: Field(value: .init(text))))
@@ -54,25 +71,17 @@ public struct CommunityApiLive: Sendable {
 
   public func list(cursor: String?, credentials: CommunityCredentials) async throws -> CommunityPage {
     let path = cursor.map { "community/list/\($0)" } ?? "community/list"
-    let request = request(path: path, credentials: credentials)
-    Self.logger.debug("Community list: request started")
-    let response = try await perform(request)
-    do {
-      let decoded: CommunityPageResponse = try client.decode(response)
-      let page = decoded.page
-      Self.logger.debug("Community list: decoded \(page.data.count) posts")
-      return page
-    } catch {
-      switch error {
-      case DecodingError.keyNotFound(let key, let context):
-        Self.logger.error("Community list: missing key \(key.stringValue, privacy: .public), path \(context.codingPath.map(\.stringValue).joined(separator: "."), privacy: .public)")
-      case DecodingError.typeMismatch(_, let context), DecodingError.valueNotFound(_, let context), DecodingError.dataCorrupted(let context):
-        Self.logger.error("Community list: decoding failure at \(context.codingPath.map(\.stringValue).joined(separator: "."), privacy: .public)")
-      default:
-        Self.logger.error("Community list: unexpected decoding error")
-      }
-      throw error
-    }
+    return try await page(path: path, credentials: credentials)
+  }
+
+  func authorPosts(
+    id: Int64,
+    accessHash: String,
+    cursor: String?,
+    credentials: CommunityCredentials
+  ) async throws -> CommunityPage {
+    let path = "community/from/\(id)/\(accessHash)"
+    return try await page(path: cursor.map { "\(path)/\($0)" } ?? path, credentials: credentials)
   }
 
   public func details(_ descriptor: PostDescriptor, credentials: CommunityCredentials) async throws -> CommunityPostDetails {
@@ -99,6 +108,46 @@ public struct CommunityApiLive: Sendable {
 }
 
 private extension CommunityApiLive {
+  private func page(path: String, credentials: CommunityCredentials) async throws -> CommunityPage {
+    let request = request(path: path, credentials: credentials)
+    Self.logger.debug("Community list: request started")
+    let response = try await perform(request)
+    do {
+      let decoded: CommunityPageResponse = try client.decode(response)
+      let page = decoded.page
+      Self.logger.debug("Community list: decoded \(page.data.count) posts")
+      return page
+    } catch {
+      logPageError(error)
+      throw error
+    }
+  }
+
+  private func logPageError(_ error: any Error) {
+    switch error {
+    case let DecodingError.keyNotFound(key, context):
+      let path = context.codingPath.map(\.stringValue).joined(separator: ".")
+      let missing = key.stringValue
+      Self.logger.error("Missing key \(missing, privacy: .private): \(path, privacy: .private)")
+    case let DecodingError.typeMismatch(_, context),
+         let DecodingError.valueNotFound(_, context),
+         let DecodingError.dataCorrupted(context):
+      let path = context.codingPath.map(\.stringValue).joined(separator: ".")
+      Self.logger.error("Post decoding failure at \(path, privacy: .private)")
+    default:
+      Self.logger.error("Unexpected post decoding error")
+    }
+  }
+
+  private func shareAction(
+    _ action: String, post: PostDescriptor, credentials: CommunityCredentials
+  ) async throws {
+    let request = request(
+      path: "community/\(post.id)/\(post.accessHash)/\(action)", method: .post,
+      credentials: credentials)
+    try await mutate(request)
+  }
+
   private func mutate(_ request: HTTPClient.Request) async throws {
     do {
       _ = try await perform(request)
@@ -141,25 +190,6 @@ private extension CommunityApiLive {
     case 401: throw CommunityError.unauthorized
     case 400..<500: throw CommunityError.rejected(response.statusCode)
     default: throw CommunityError.outcomeUnknown
-    }
-  }
-}
-
-private struct RichPayload: Encodable {
-  struct Entity: Encodable {
-    let type = "mention"
-    let userId: Int64
-  }
-
-  let markdown: String
-  let entities: [String: Entity]
-
-  init(_ rich: CommunityRichText) {
-    markdown = rich.markdown
-    entities = rich.entities.mapValues { entity in
-      switch entity {
-      case let .mention(user): Entity(userId: user.id)
-      }
     }
   }
 }

@@ -16,6 +16,9 @@ public struct CommunityProfileService: Sendable {
     assertionFailure("CommunityProfileService.cachedOwner unimplemented")
     return nil
   }
+  public var mentionCandidates: @Sendable (
+    _ session: CommunitySession
+  ) async throws -> [CommunityPost.Owner]
   public var loadOwner: @Sendable (CommunitySession) async throws -> CommunityPost.Owner
   public var avatarURL: @Sendable (CommunityPost.Owner.Avatar) -> URL = { _ in
     assertionFailure("CommunityProfileService.avatarURL unimplemented")

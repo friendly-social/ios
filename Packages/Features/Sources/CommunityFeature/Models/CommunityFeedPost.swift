@@ -21,8 +21,7 @@ struct CommunityFeedPost: Identifiable, Sendable {
     }
 
     func highlightsMention(_ entityID: String, viewerID: Int64?) -> Bool {
-      guard let viewerID else { return false }
-      return mentionedUser(entityID: entityID)?.id == viewerID
+      rich?.entities.highlightsMention(entityID, viewerID: viewerID) == true
     }
 
     init(source: String?, document: MarkdownDocument?, rich: CommunityRichText? = nil) {
