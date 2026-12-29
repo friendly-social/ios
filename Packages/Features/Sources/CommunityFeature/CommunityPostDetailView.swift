@@ -66,7 +66,7 @@ private extension CommunityPostDetailView {
       } message: {
         if let error = replyError { Text(error) }
       }
-      .alert(.postDelete, isPresented: Binding(
+      .alert(model.mutationTitle, isPresented: Binding(
         get: { model.mutationError != nil },
         set: { if !$0 { model.mutationError = nil } }
       )) {
@@ -293,21 +293,28 @@ private extension CommunityPostDetailView {
     @ViewBuilder content: @escaping (CommunityFeedPost.Content) -> Content,
     reply: @escaping () -> Void
   ) -> some View {
-    HStack(alignment: .top, spacing: Constants.avatarSpacing) {
-      authorAvatar(for: post)
-      CommunityPostTranslationView(
-        original: original, allowsTranslation: model.canTranslate(post)
-      ) { displayed, translation in
-        VStack(alignment: .leading, spacing: Constants.postSpacing) {
-          headerView(for: post, translation: translation)
-          CommunitySharedByView(post: post, avatarURL: avatarURL, openProfile: model.openProfile)
-          content(displayed)
-            .environment(\.selectsMarkdownText, true)
-            .textSelection(.enabled)
-          if showsFooter { footerView(post, reply: reply) }
+    VStack(alignment: .leading, spacing: Constants.zero) {
+      CommunitySharedByView(
+        post: post,
+        viewerID: model.accountID,
+        avatarURL: avatarURL,
+        openProfile: model.openProfile
+      )
+      HStack(alignment: .top, spacing: Constants.avatarSpacing) {
+        authorAvatar(for: post)
+        CommunityPostTranslationView(
+          original: original, allowsTranslation: model.canTranslate(post)
+        ) { displayed, translation in
+          VStack(alignment: .leading, spacing: Constants.postSpacing) {
+            headerView(for: post, translation: translation)
+            content(displayed)
+              .environment(\.selectsMarkdownText, true)
+              .textSelection(.enabled)
+            if showsFooter { footerView(post, reply: reply) }
+          }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
     }
     .padding(.horizontal, Constants.padding)
     .padding(.top, Constants.postTopPadding)
@@ -315,25 +322,37 @@ private extension CommunityPostDetailView {
   }
 
   private func footerView(_ post: CommunityPost, reply: @escaping () -> Void) -> some View {
-    HStack(spacing: Constants.spacing) {
+    let showsRepost = model.canShare && post.descriptor == model.post.descriptor
+    return HStack(spacing: Constants.spacing) {
       CommunityPostFooter(
-        post: post, avatarURL: avatarURL,
-        alignment: .leading, showsReplySymbol: false, reply: reply)
-      if post.descriptor == model.post.descriptor, model.canShare {
-        Button {
-          Task { await model.toggleShare() }
-        } label: {
-          Label(model.isShared ? .postUnshare : .postShare, systemImage: Constants.shareIcon)
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(model.isShared ? Color.accentColor : Color.secondary)
-            .frame(minHeight: Constants.controlHeight)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .disabled(model.isSharing || model.replyComposer?.isPublishing == true)
-        .accessibilityIdentifier("community.share")
-      }
+        post: post,
+        avatarURL: avatarURL,
+        alignment: .leading,
+        showsReplySymbol: showsRepost,
+        reply: reply
+      )
+      if showsRepost { repostButton().layoutPriority(1) }
     }
+  }
+
+  private func repostButton() -> some View {
+    let title: LocalizedStringResource = model.isShared ? .postUnshare : .postShare
+    return Button {
+      Task { await model.toggleShare() }
+    } label: {
+      ViewThatFits(in: .horizontal) {
+        Label(title, systemImage: Constants.shareIcon).fixedSize()
+        Image(systemName: Constants.shareIcon)
+      }
+      .font(.subheadline.weight(.medium))
+      .foregroundStyle(model.isShared ? Color.accentColor : Color.secondary)
+      .frame(minWidth: Constants.controlHeight, minHeight: Constants.controlHeight)
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .disabled(model.isSharing || model.replyComposer?.isPublishing == true)
+    .accessibilityLabel(Text(title))
+    .accessibilityIdentifier("community.share")
   }
 
   @ViewBuilder

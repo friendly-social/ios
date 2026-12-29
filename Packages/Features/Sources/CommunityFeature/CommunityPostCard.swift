@@ -25,6 +25,25 @@ struct CommunityPostCard: View {
 private extension CommunityPostCard {
   @ViewBuilder
   private func contentView() -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      CommunitySharedByView(
+        post: post,
+        viewerID: viewerID,
+        avatarURL: avatarURL,
+        openProfile: openProfile
+      )
+      authorAndContent()
+    }
+    .padding(.horizontal, Constants.horizontalPadding)
+    .padding(.top, Constants.topPadding)
+    .padding(.bottom, Constants.bottomPadding)
+    .contentShape(.rect)
+    // Keep the card's links, author and menu independently interactive.
+    .onTapGesture { openDetails(nil) }
+    .accessibilityAction(named: .postReadAll) { openDetails(nil) }
+  }
+
+  private func authorAndContent() -> some View {
     HStack(alignment: .top, spacing: Constants.columnSpacing) {
       avatarButton()
         .buttonStyle(.plain)
@@ -34,13 +53,6 @@ private extension CommunityPostCard {
       postColumnView()
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-    .padding(.horizontal, Constants.horizontalPadding)
-    .padding(.top, Constants.topPadding)
-    .padding(.bottom, Constants.bottomPadding)
-    .contentShape(.rect)
-    // Keep the card's links, author and menu independently interactive.
-    .onTapGesture { openDetails(nil) }
-    .accessibilityAction(named: .postReadAll) { openDetails(nil) }
   }
 
   private func authorAccessibilityLabel() -> Text {
@@ -70,7 +82,6 @@ private extension CommunityPostCard {
     CommunityPostTranslationView(original: content, allowsTranslation: canTranslate) { displayed, translation in
       VStack(alignment: .leading, spacing: Constants.headerSpacing) {
         postHeaderView()
-        CommunitySharedByView(post: post, avatarURL: avatarURL, openProfile: openProfile)
         CommunityPostContent(
           content: displayed,
           expandsInPlace: false,

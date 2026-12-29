@@ -7,47 +7,64 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "via"
+            "value": "Reposted by"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "через"
+            "value": "Репост от"
           }
         }
       }
     },
-    "post.shareError": {
+    "post.repostedByYou": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Could not update the share."
+            "value": "You reposted"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Не удалось обновить репост."
+            "value": "Ваш репост"
           }
         }
       }
     },
-    "post.unshare": {
+    "post.repostInfo": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Undo share"
+            "value": "How reposts work"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Отменить репост"
+            "value": "Как работают репосты"
+          }
+        }
+      }
+    },
+    "post.repostExplanation": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reposts can reach people beyond the author’s friends. You only see replies from people in your network."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Репост покажет публикацию вашим друзьям, даже если они не знакомы с автором. Вам видны только ответы людей из вашей сети."
           }
         }
       }
@@ -58,13 +75,47 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Share"
+            "value": "Repost"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Репост"
+          }
+        }
+      }
+    },
+    "post.unshare": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undo repost"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отменить репост"
+          }
+        }
+      }
+    },
+    "post.shareError": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t update the repost. Try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось обновить репост. Попробуйте ещё раз."
           }
         }
       }
