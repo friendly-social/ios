@@ -8,21 +8,20 @@ import PostTranslationService
 final class CommunityPostTranslationViewModel {
   private(set) var translation: PostTranslation?
   private(set) var content: CommunityFeedPost.Content?
-  private enum Request {
-    case translating(UUID, afterDownload: Bool)
-    case downloading(UUID)
+  private struct Request {
+    enum Phase { case translating, downloading, resuming }
+
+    let id: UUID
+    var phase: Phase = .translating
+    var timedOut = false
   }
 
   private var operation: Request?
-  var isBusy: Bool { operation != nil }
-  var requestID: UUID? {
-    guard case let .translating(id, _) = operation else { return nil }
-    return id
-  }
-  var downloadID: UUID? {
-    guard case let .downloading(id) = operation else { return nil }
-    return id
-  }
+  var isBusy: Bool { operation?.timedOut == false }
+  var attemptID: UUID? { operation?.id }
+  var requestID: UUID? { operation?.phase == .downloading ? nil : attemptID }
+  var downloadID: UUID? { operation?.phase == .downloading ? attemptID : nil }
+
   private(set) var targetLanguage = PostTranslationLanguage.english
   @ObservationIgnored @Dependency(PostTranslationService.self) private var service
   @ObservationIgnored @Dependency(\.uuid) private var uuid
@@ -92,7 +91,7 @@ final class CommunityPostTranslationViewModel {
     if translation.translations[language] != nil {
       await selectVersion(.translated(language))
     } else {
-      operation = .translating(uuid(), afterDownload: false)
+      operation = Request(id: uuid())
     }
   }
 
@@ -107,15 +106,15 @@ final class CommunityPostTranslationViewModel {
     let request = generation
     do {
       let entry = try await service.translate(input, targetLanguage)
-      let prepared = selectedContent(entry)
       try Task.checkCancellation()
       guard generation == request, requestID == id else { return }
+      let prepared = selectedContent(entry)
       apply(entry, content: prepared)
       operation = nil
     } catch PostTranslationError.downloadRequired {
       guard requestID == id else { return }
-      if case .translating(_, afterDownload: false) = operation {
-        operation = .downloading(uuid())
+      if operation?.phase == .translating {
+        operation?.phase = .downloading
       } else {
         operation = nil
       }
@@ -128,7 +127,7 @@ final class CommunityPostTranslationViewModel {
 
   func languagesPrepared(_ id: UUID) {
     guard downloadID == id else { return }
-    operation = .translating(uuid(), afterDownload: true)
+    operation?.phase = .resuming
   }
 
   func downloadCancelled(_ id: UUID) {
@@ -137,14 +136,16 @@ final class CommunityPostTranslationViewModel {
 
   func translationFailed(_ id: UUID) {
     guard requestID == id else { return }
+    if isBusy { isAvailable = false }
     operation = nil
-    isAvailable = false
   }
 
   func waitForTranslation(_ id: UUID) async {
     do { try await clock.sleep(for: Constants.translationTimeout) }
     catch { return }
-    translationFailed(id)
+    guard attemptID == id else { return }
+    // Keep the system session alive so a late download or translation can still finish.
+    operation?.timedOut = true
   }
 
   func stop() {
@@ -199,6 +200,7 @@ private extension CommunityPostTranslationViewModel {
 
   private func selectVersion(_ selection: PostTranslationSelection) async {
     guard var entry = translation, let source = original?.source else { return }
+    operation = nil
     entry.selection = selection
     apply(entry, content: selectedContent(entry))
     await service.selectVersion(source, selection)

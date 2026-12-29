@@ -10,18 +10,7 @@ import Testing
 struct CommunityPostTranslationTests {
   @Test func downloadedLanguagesResumeTheOriginalTranslation() async throws {
     let calls = TranslationCalls()
-    let model = makeModel(service: translationService(
-      load: { _ in .init(detectedLanguages: [.english]) },
-      translate: { input, language in
-        await calls.record(input.source)
-        if await calls.count == 1 { throw PostTranslationError.downloadRequired }
-        return .init(
-          detectedLanguages: [.english],
-          translations: [language: translationSegments("Привет мир")],
-          selection: .translated(language)
-        )
-      }
-    ))
+    let model = makeModel(service: downloadableService(calls))
     await model.load(content("Hello world"))
     #expect(!model.isBusy)
     await model.cycleLanguage()
@@ -67,30 +56,80 @@ struct CommunityPostTranslationTests {
     #expect(!model.isTranslated)
   }
 
-  @Test func stalledTranslationTimesOutAndRejectsLateResult() async throws {
+  @Test(arguments: [false, true])
+  func timeoutAcceptsLateTranslationUnlessRetried(retry: Bool) async throws {
     try await withMainSerialExecutor {
-      let gate = TranslationGate()
       let clock = TestClock()
-      let model = makeModel(service: translationService(
-        load: { _ in .init(detectedLanguages: [.english]) },
-        translate: { _, language in
-          await gate.wait()
-          return .init(detectedLanguages: [.english], translations: [language: translationSegments("Поздний ответ")],
-            selection: .translated(language))
-        }), clock: clock)
+      let gate = TranslationGate()
+      let model = makeModel(service: delayedService(gate), clock: clock)
       await model.load(content("Hello world"))
       await model.cycleLanguage()
       let id = try #require(model.requestID)
-      let operation = Task { await model.translateRequested(id) }
+      let first = Task { await model.translateRequested(id) }
       await gate.started()
       let timeout = Task { await model.waitForTranslation(id) }
       await clock.advance(by: .seconds(30))
       await timeout.value
-      #expect(model.requestID == nil)
-      #expect(model.languageLabel == nil)
+      #expect(!model.isBusy)
+      expectNoDifference(model.languageLabel, "EN")
+      if retry {
+        await model.cycleLanguage()
+        await model.translateRequested(try #require(model.requestID))
+      }
       await gate.resume()
-      await operation.value
-      expectNoDifference(model.content?.document?.textSegments, translationSegments("Hello world"))
+      await first.value
+      expectNoDifference(model.languageLabel, "RU")
+      let expected = translationSegments(retry ? "Новый" : "Поздний ответ")
+      expectNoDifference(model.content?.document?.textSegments, expected)
+    }
+  }
+
+  @Test func preparationSharesTheDeadlineAndResumesAfterTimeout() async throws {
+    try await withMainSerialExecutor {
+      let clock = TestClock()
+      let model = makeModel(service: downloadableService(), clock: clock)
+      await model.load(content("Hello world"))
+      await model.cycleLanguage()
+      let id = try #require(model.requestID)
+      let timeout = Task { await model.waitForTranslation(id) }
+      await clock.advance(by: .seconds(10))
+      await model.translateRequested(id)
+      let download = try #require(model.downloadID)
+      #expect(model.attemptID == id)
+      await clock.advance(by: .seconds(19))
+      #expect(model.isBusy)
+      await clock.advance(by: .seconds(1))
+      await timeout.value
+      #expect(!model.isBusy)
+      expectNoDifference(model.languageLabel, "EN")
+      #expect(model.downloadID == download)
+      model.languagesPrepared(download)
+      await model.translateRequested(try #require(model.requestID))
+      #expect(model.isTranslated)
+      expectNoDifference(model.languageLabel, "RU")
+    }
+  }
+
+  @Test func retrySupersedesLatePreparationCallbacks() async throws {
+    try await withMainSerialExecutor {
+      let clock = TestClock()
+      let model = makeModel(service: downloadableService(), clock: clock)
+      await model.load(content("Hello world"))
+      await model.cycleLanguage()
+      let id = try #require(model.requestID)
+      let timeout = Task { await model.waitForTranslation(id) }
+      await model.translateRequested(id)
+      let stale = try #require(model.downloadID)
+      await clock.advance(by: .seconds(30))
+      await timeout.value
+      await model.cycleLanguage()
+      let retry = try #require(model.requestID)
+      #expect(retry != id)
+      model.languagesPrepared(stale)
+      model.downloadCancelled(stale)
+      #expect(model.requestID == retry)
+      await model.translateRequested(retry)
+      #expect(model.isTranslated)
     }
   }
 
@@ -376,6 +415,40 @@ struct CommunityPostTranslationTests {
 }
 
 private extension CommunityPostTranslationTests {
+  private func delayedService(_ gate: TranslationGate) -> PostTranslationService {
+    let calls = TranslationCalls()
+    return translationService(
+      load: { _ in .init(detectedLanguages: [.english]) },
+      translate: { input, language in
+        await calls.record(input.source)
+        let first = await calls.count == 1
+        if first { await gate.wait() }
+        return .init(
+          detectedLanguages: [.english],
+          translations: [language: translationSegments(first ? "Поздний ответ" : "Новый")],
+          selection: .translated(language)
+        )
+      }
+    )
+  }
+
+  private func downloadableService(
+    _ calls: TranslationCalls = TranslationCalls()
+  ) -> PostTranslationService {
+    translationService(
+      load: { _ in .init(detectedLanguages: [.english]) },
+      translate: { input, language in
+        await calls.record(input.source)
+        if await calls.count == 1 { throw PostTranslationError.downloadRequired }
+        return .init(
+          detectedLanguages: [.english],
+          translations: [language: translationSegments("Привет мир")],
+          selection: .translated(language)
+        )
+      }
+    )
+  }
+
   private func pendingDownload() async throws -> CommunityPostTranslationViewModel {
     let model = makeModel(service: translationService(
       load: { _ in .init(detectedLanguages: [.english]) },

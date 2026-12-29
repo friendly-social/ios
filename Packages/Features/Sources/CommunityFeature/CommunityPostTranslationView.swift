@@ -18,13 +18,15 @@ private extension CommunityPostTranslationView {
   }
 
   private func translatedContentView() -> some View {
-    content(displayedContent, model)
+    let requestID = model.requestID
+    let attemptID = model.attemptID
+    return content(displayedContent, model)
       .task(id: ObjectIdentifier(original)) { await model.load(original) }
-      .task(id: model.requestID) {
-        if let id = model.requestID { await model.translateRequested(id) }
+      .task(id: requestID) {
+        if let requestID { await model.translateRequested(requestID) }
       }
-      .task(id: model.requestID) {
-        if let id = model.requestID { await model.waitForTranslation(id) }
+      .task(id: attemptID) {
+        if let attemptID { await model.waitForTranslation(attemptID) }
       }
       .modifier(LanguagePreparation(model: model))
       .onDisappear { model.stop() }
