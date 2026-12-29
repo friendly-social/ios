@@ -15,6 +15,7 @@ public final class CommunityViewModel {
   @ObservationIgnored @Dependency(CommunityDraftService.self) private var draftService
   private var readState: PostReadState?
   private let pagination: PostPagination
+  private let showsOwnPosts: Bool
   private(set) var feedPosts: [CommunityFeedPost] = []
 
   public var posts: [CommunityPost] { feedPosts.map { displayedPost($0.post) } }
@@ -57,6 +58,7 @@ public final class CommunityViewModel {
 
   public init(profile: ProfileSelection? = nil, onUnauthorized: @escaping () -> Void) {
     pagination = PostPagination(profile: profile)
+    showsOwnPosts = profile == .current
     self.onUnauthorized = onUnauthorized
   }
 
@@ -110,9 +112,23 @@ public final class CommunityViewModel {
         selectedRow: item,
         currentOwner: currentUser,
         onUnauthorized: onUnauthorized,
+        onRepostChange: { [weak self] descriptor, shared in
+          self?.updateProfileRepost(item, descriptor: descriptor, shared: shared)
+        },
         onMutation: { [weak self] updated in await self?.applyDetailMutation(updated) })
       return details
     }
+  }
+
+  private func updateProfileRepost(
+    _ item: CommunityFeedPost,
+    descriptor: PostDescriptor,
+    shared: Bool
+  ) {
+    guard showsOwnPosts, isCurrentSession(), item.post.descriptor == descriptor else { return }
+    invalidateLoad()
+    feedPosts.removeAll { $0.post.descriptor == descriptor }
+    if shared { feedPosts.insert(item, at: 0) }
   }
 
   private func applyDetailMutation(_ updated: CommunityPost) async {

@@ -28,6 +28,21 @@ public struct CommunityService: Sendable {
   public var replies: @Sendable (PostDescriptor, String) async throws -> CommunityReplyPage = { _, _ in throw CommunityError.unavailable }
 }
 
+package extension CommunityService {
+  // A full sharedBy preview can omit the viewer. Their own feed is authoritative.
+  func hasReposted(_ descriptor: PostDescriptor) async throws -> Bool {
+    var cursor: String?
+    var visited = Set<String>()
+    repeat {
+      try Task.checkCancellation()
+      let page = try await authorPosts(profile: .current, cursor: cursor)
+      if page.data.contains(where: { $0.descriptor == descriptor }) { return true }
+      guard let next = page.nextId, visited.insert(next).inserted else { return false }
+      cursor = next
+    } while true
+  }
+}
+
 public struct CommunityPostSubmission: Sendable, Equatable {
   public let rich: CommunityRichText
   public let isPrivate: Bool

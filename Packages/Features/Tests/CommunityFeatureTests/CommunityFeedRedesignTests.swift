@@ -8,6 +8,42 @@ import Foundation
 import Testing
 
 struct CommunityFeedRedesignTests {
+  @MainActor @Test(arguments: [true, false])
+  func undoRepostRemovesOnlyTheOwnProfileRow(ownProfile: Bool) async throws {
+    let viewer = CommunityPost.Owner(id: 7, accessHash: "viewer", nickname: "Me")
+    let root = CommunityPost.published(.init(
+      descriptor: .init(id: 1, accessHash: "hash"),
+      rich: .init(markdown: "Post"),
+      owner: .init(id: 3, accessHash: "owner", nickname: "Author"),
+      date: .now,
+      edited: false,
+      sharedBy: [viewer]
+    ))
+    var service = makeService(list: { _ in .init(data: [root], nextId: nil) })
+    service.authorPosts = { _, _ in .init(data: [root], nextId: nil) }
+    service.details = { _ in
+      .init(post: root, upstream: [], replies: .init(data: [], nextId: nil))
+    }
+    service.markRead = { _ in }
+    service.unshare = { _ in }
+    service.share = { _ in }
+    let feed = makeFeedModel(
+      service: service,
+      drafts: .init(load: { nil }, save: { _ in }, remove: {}),
+      profileSelection: ownProfile ? .current : nil,
+      initialCurrentUser: viewer
+    )
+    await feed.load()
+    let detail = feed.makeDetails(for: try #require(feed.feedPosts.first))
+    defer { detail.stop() }
+    #expect(detail.start())
+    await detail.load()
+    await detail.toggleShare()
+    #expect(feed.posts.isEmpty == ownProfile)
+    await detail.toggleShare()
+    #expect(feed.posts == [root])
+  }
+
   @MainActor @Test func authorPagesUseTheirOwnCursorAndKeepEarlierRowsOnFailure() async {
     var service = CommunityService()
     service.authorPosts = { selection, cursor in

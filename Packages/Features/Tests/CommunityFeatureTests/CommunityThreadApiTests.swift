@@ -63,6 +63,67 @@ struct CommunityThreadApiTests {
     }
   }
 
+  @Test func repostIsPrependedAndUndoKeepsOtherPeopleInOrder() async throws {
+    let viewer = CommunityPost.Owner(id: 7, accessHash: "me", nickname: "Me")
+    let root = sharedRoot(count: 2)
+    var service = CommunityService()
+    service.markRead = { _ in }
+    service.share = { _ in }
+    service.unshare = { _ in }
+    service.details = { _ in
+      .init(post: root, upstream: [], replies: .init(data: [], nextId: nil))
+    }
+    let model = makeDetailModel(post: root, service: service, currentUser: { viewer })
+    defer { model.stop() }
+    await model.load()
+    await model.toggleShare()
+    guard case let .published(shared) = model.post else {
+      Issue.record("Missing post")
+      return
+    }
+    #expect(shared.sharedBy.map(\.id) == [7, 100, 101])
+    await model.toggleShare()
+    #expect(model.post == root)
+  }
+
+  @Test func missingViewerInFullPreviewIsFoundOnNextProfilePage() async throws {
+    let root = sharedRoot(count: 10)
+    var service = CommunityService()
+    service.markRead = { _ in }
+    service.details = { _ in
+      .init(post: root, upstream: [], replies: .init(data: [], nextId: nil))
+    }
+    service.authorPosts = { selection, cursor in
+      #expect(selection == .current)
+      if cursor == nil { return .init(data: [], nextId: "older") }
+      #expect(cursor == "older")
+      return .init(data: [root], nextId: nil)
+    }
+    service.unshare = { descriptor in #expect(descriptor == root.descriptor) }
+    let model = makeDetailModel(post: root, service: service)
+    defer { model.stop() }
+    await model.load()
+    #expect(model.isShared)
+    await model.toggleShare()
+    #expect(!model.isShared)
+    #expect(model.post == root)
+  }
+
+  @Test func repeatedProfileCursorDoesNotLoop() async throws {
+    var service = CommunityService()
+    service.authorPosts = { _, _ in .init(data: [], nextId: "repeated") }
+    let root = sharedRoot(count: 10)
+    service.markRead = { _ in }
+    service.details = { _ in
+      .init(post: root, upstream: [], replies: .init(data: [], nextId: nil))
+    }
+    let model = makeDetailModel(post: root, service: service)
+    defer { model.stop() }
+    await model.load()
+    #expect(!model.isShared)
+    #expect(!model.isSharing)
+  }
+
   @Test func lateShareDoesNotReplaceTheSelectedPost() async throws {
     let author = CommunityPost.Owner(id: 3, accessHash: "author", nickname: "Author")
     let viewer = CommunityPost.Owner(id: 7, accessHash: "viewer", nickname: "Viewer")
@@ -200,6 +261,20 @@ private extension CommunityThreadApiTests {
     composer.textChanged()
     await composer.publish()
     #expect(composer.published != nil)
+  }
+
+  private func sharedRoot(count: Int) -> CommunityPost {
+    let users = (0..<count).map { offset in
+      CommunityPost.Owner(id: Int64(100 + offset), accessHash: "user", nickname: "Friend")
+    }
+    return .published(.init(
+      descriptor: .init(id: 1, accessHash: "hash"),
+      rich: .init(markdown: "Post"),
+      owner: .init(id: 3, accessHash: "owner", nickname: "Author"),
+      date: .now,
+      edited: false,
+      sharedBy: users
+    ))
   }
 
   private func makeService(server: ThreadHTTPFixture) throws -> CommunityService {
