@@ -51,6 +51,16 @@ public final class ProfileFormViewModel {
       || interestError != nil
   }
 
+  var nameInput: String {
+    get { name }
+    set { updateName(newValue) }
+  }
+
+  var interestInput: String {
+    get { interest }
+    set { updateInterest(newValue) }
+  }
+
   var description: String { editor.markdown }
   var isDescriptionOverLimit: Bool { bioLength > UserDescription.maxLength }
   var bioLimit: Int { UserDescription.maxLength }

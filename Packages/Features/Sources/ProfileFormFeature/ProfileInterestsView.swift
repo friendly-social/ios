@@ -3,7 +3,7 @@ import FriendlyUIKit
 import SwiftUI
 
 struct ProfileInterestsView: View {
-  private let model: ProfileFormViewModel
+  @Bindable private var model: ProfileFormViewModel
   private let interests: [String]
   @State private var isInterestFocused = false
   @State private var interestsHeight: CGFloat = 0
@@ -66,7 +66,7 @@ private extension ProfileInterestsView {
 
   private func interestTextField() -> some View {
     InterestTextFieldView(
-      text: Binding(get: { model.interest }, set: model.updateInterest),
+      text: $model.interestInput,
       placeholder: .profileFormInterestPlaceholder,
       normalizeEdit: model.normalizedInterestEdit,
       onSubmit: model.addInterest,

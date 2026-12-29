@@ -5,7 +5,7 @@ import SwiftUI
 import UIKit
 
 struct ProfileIdentityView: View {
-  private let model: ProfileFormViewModel
+  @Bindable private var model: ProfileFormViewModel
   private let autofocus: Bool
   @Environment(\.dynamicTypeSize) private var dynamicType
   @State private var selectedPhoto: PhotosPickerItem?
@@ -16,7 +16,6 @@ struct ProfileIdentityView: View {
   }
 
   var body: some View {
-    @Bindable var model = model
     VStack(alignment: .leading, spacing: ProfileFormLayout.smallSpacing) {
       identityRow()
       if model.avatarImportFailed {
@@ -93,7 +92,7 @@ private extension ProfileIdentityView {
   private func nameField() -> some View {
     VStack(alignment: .leading, spacing: ProfileFormLayout.rowSpacing) {
       ProfileNameInputView(
-        text: Binding(get: { model.name }, set: model.updateName),
+        text: $model.nameInput,
         autofocus: autofocus,
         normalizeEdit: model.normalizedNameEdit,
         onFocusChange: model.nameFocusChanged
