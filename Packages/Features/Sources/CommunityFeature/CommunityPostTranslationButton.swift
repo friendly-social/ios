@@ -16,7 +16,7 @@ private extension CommunityPostTranslationButton {
     }
     .menuIndicator(.hidden)
     .buttonStyle(.plain)
-    .disabled(model.requestID != nil)
+    .disabled(model.isBusy)
     .accessibilityLabel(actionLabel)
     .accessibilityValue(Text(verbatim: model.languageLabel ?? ""))
     .accessibilityHint(.postTranslationMenuHint)
@@ -26,9 +26,9 @@ private extension CommunityPostTranslationButton {
     Text(verbatim: model.languageLabel ?? "")
       .font(.subheadline.weight(.medium))
       .foregroundStyle(model.isTranslated ? Color.accentColor : Constants.foreground)
-      .opacity(model.requestID == nil ? 1 : 0)
+      .opacity(!model.isBusy ? 1 : 0)
       .overlay {
-        if model.requestID != nil { ProgressView().controlSize(.mini) }
+        if model.isBusy { ProgressView().controlSize(.mini) }
       }
       .frame(minWidth: Constants.touchTarget, minHeight: Constants.touchTarget, alignment: alignment)
       .contentShape(.rect)

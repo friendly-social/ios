@@ -4,33 +4,35 @@ import PostTranslationService
 import Translation
 
 actor PostTranslationServiceLive {
-  private let languagesInstalled: @Sendable () async -> Bool
+  private let languageStatus: @Sendable () async -> LanguageAvailability.Status
   private let translateSegments: @Sendable ([AttributedString], [Int], PostTranslationLanguage) async throws -> [AttributedString]
   private var entries: [String: Entry] = [:]
   private var recency: [String] = []
 
   init(
-    languagesInstalled: @escaping @Sendable () async -> Bool = PostTranslationServiceLive.languagesInstalled,
+    languageStatus: @escaping @Sendable () async -> LanguageAvailability.Status
+      = PostTranslationServiceLive.languageStatus,
     translateSegments: @escaping @Sendable ([AttributedString], [Int], PostTranslationLanguage) async throws -> [AttributedString]
       = PostTranslationServiceLive.translatedSegments
   ) {
-    self.languagesInstalled = languagesInstalled
+    self.languageStatus = languageStatus
     self.translateSegments = translateSegments
   }
 
   func load(_ input: PostTranslationInput) async -> PostTranslation? {
-    await entry(for: input)?.translation
+    await entry(for: input)?.entry.translation
   }
 
   func translate(_ input: PostTranslationInput, to language: PostTranslationLanguage) async throws -> PostTranslation {
     let source = input.source
     let loaded = await entry(for: input)
     try Task.checkCancellation()
-    guard let initial = loaded else { throw PostTranslationError.unavailable }
+    guard let (initial, status) = loaded else { throw PostTranslationError.unavailable }
     let translated: [AttributedString]
     if let cached = initial.translation.translations[language] {
       translated = cached
     } else {
+      guard status == .installed else { throw PostTranslationError.downloadRequired }
       translated = try await translateSegments(initial.text.segments, initial.text.indices(to: language), language)
     }
     try Task.checkCancellation()
@@ -82,13 +84,17 @@ private extension PostTranslationServiceLive {
     var translation: PostTranslation
   }
 
-  private func entry(for input: PostTranslationInput) async -> Entry? {
+  private func entry(
+    for input: PostTranslationInput
+  ) async -> (entry: Entry, status: LanguageAvailability.Status)? {
     let text = entries[input.source]?.text ?? PostTranslationText(segments: input.segments)
-    guard text.isSupported, await languagesInstalled(), !Task.isCancelled else { return nil }
-    if let cached = entries[input.source] { return cached }
+    guard text.isSupported else { return nil }
+    let status = await languageStatus()
+    guard status == .installed || status == .supported, !Task.isCancelled else { return nil }
+    if let cached = entries[input.source] { return (cached, status) }
     let entry = Entry(text: text, translation: .init(detectedLanguages: text.detectedLanguages))
     store(entry, for: input.source)
-    return entry
+    return (entry, status)
   }
 
   private func store(_ entry: Entry, for source: String) {
@@ -115,12 +121,12 @@ private extension PostTranslationServiceLive {
   }
 
   @concurrent
-  private static func languagesInstalled() async -> Bool {
-    guard #available(iOS 26.4, *) else { return false }
+  private static func languageStatus() async -> LanguageAvailability.Status {
+    guard #available(iOS 26.4, *) else { return .unsupported }
     let availability = LanguageAvailability(preferredStrategy: .lowLatency)
     return await availability.status(
       from: Locale.Language(identifier: PostTranslationLanguage.english.rawValue),
-      to: Locale.Language(identifier: PostTranslationLanguage.russian.rawValue)) == .installed
+      to: Locale.Language(identifier: PostTranslationLanguage.russian.rawValue))
   }
 }
 

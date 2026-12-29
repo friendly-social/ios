@@ -33,6 +33,7 @@ public struct PostTranslation: Sendable {
 }
 
 public enum PostTranslationError: Error {
+  case downloadRequired
   case unavailable
   case failed
 }
