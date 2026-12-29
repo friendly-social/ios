@@ -49,32 +49,23 @@ public struct MarkdownMedia: Sendable, Equatable {
 
   package static func html(_ source: String) -> Self? {
     let tag = source.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard let opening = tag.prefixMatch(of: /^<(audio|video)(?=[\s\/>])/.ignoresCase()) else {
-      return nil
-    }
-    let kind = String(opening.1).lowercased()
-    var rest = tag[opening.range.upperBound...]
-    var fields: [String: String] = [:]
-    while let attribute = rest.prefixMatch(of: Constants.attribute) {
-      let key = attribute.1.lowercased()
-      if let value = attribute.2 ?? attribute.3 ?? attribute.4 {
-        guard fields[key] == nil else { return nil }
-        fields[key] = String(value).replacingOccurrences(of: "&amp;", with: "&")
+    return parsedTag(tag[...])?.media
+  }
+
+  package static func sources(in html: Substring) -> [(media: Self, range: Range<String.Index>)] {
+    var results: [(Self, Range<String.Index>)] = []
+    var literal: String?
+    for token in html.matches(of: Constants.htmlToken) {
+      let tag = token.0
+      if let closing = literal {
+        if tag.lowercased() == closing { literal = nil }
+      } else if let opening = tag.prefixMatch(of: Constants.literalTag) {
+        literal = "</" + opening.1.lowercased() + ">"
+      } else if let parsed = parsedTag(tag) {
+        results.append(parsed)
       }
-      rest = rest[attribute.range.upperBound...]
     }
-    let end = rest.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    let suffix = end.dropFirst().trimmingCharacters(in: .whitespacesAndNewlines)
-    guard end == "/>" || (end.hasPrefix(">") && (suffix.isEmpty || suffix == "</\(kind)>")),
-          let src = fields["src"], let url = attachmentURL(src)
-    else { return nil }
-    let label = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
-      .first(where: { $0.name == "name" })?.value
-    return Self(
-      url: url, kind: kind == "audio" ? .audio : .video,
-      label: url.host == "api.getfriend.ly" ? label ?? kind : url.lastPathComponent,
-      poster: kind == "video" ? fields["poster"].flatMap(remoteURL) : nil,
-      videoSize: kind == "video" ? dimensions(fields) : nil)
+    return results
   }
 
   static func youtube(in content: [MarkdownDocument.Inline]) -> Self? {
@@ -87,6 +78,41 @@ public struct MarkdownMedia: Sendable, Equatable {
 }
 
 private extension MarkdownMedia {
+  private static func parsedTag(_ tag: Substring) -> (media: Self, range: Range<String.Index>)? {
+    guard let opening = tag.prefixMatch(of: /<(audio|video)(?=[\s\/>])/.ignoresCase()) else {
+      return nil
+    }
+    let kind = String(opening.1).lowercased()
+    var rest = tag[opening.range.upperBound...]
+    var address: Range<String.Index>?
+    var fields: [String: String] = [:]
+    while let attribute = rest.prefixMatch(of: Constants.attribute) {
+      let key = attribute.1.lowercased()
+      if let value = attribute.2 ?? attribute.3 ?? attribute.4 {
+        guard fields[key] == nil else { return nil }
+        if key == "src" { address = value.startIndex..<value.endIndex }
+        fields[key] = String(value).replacingOccurrences(of: "&amp;", with: "&")
+      }
+      rest = rest[attribute.range.upperBound...]
+    }
+    let end = rest.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let suffix = end.dropFirst().trimmingCharacters(in: .whitespacesAndNewlines)
+    guard end == "/>" || (end.hasPrefix(">") && (suffix.isEmpty || suffix == "</\(kind)>")),
+          let address, let src = fields["src"], let url = attachmentURL(src)
+    else { return nil }
+    return (mediaTag(kind: kind, url: url, fields: fields), address)
+  }
+
+  private static func mediaTag(kind: String, url: URL, fields: [String: String]) -> Self {
+    let label = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+      .first(where: { $0.name == "name" })?.value
+    return Self(
+      url: url, kind: kind == "audio" ? .audio : .video,
+      label: url.host == "api.getfriend.ly" ? label ?? kind : url.lastPathComponent,
+      poster: kind == "video" ? fields["poster"].flatMap(remoteURL) : nil,
+      videoSize: kind == "video" ? dimensions(fields) : nil)
+  }
+
   private static func dimensions(_ fields: [String: String]) -> CGSize? {
     guard let width = fields["width"].flatMap(Int.init),
       let height = fields["height"].flatMap(Int.init),
@@ -134,6 +160,15 @@ package extension MarkdownMedia {
 }
 
 private enum Constants {
+  // Consume whole tags so a quoted attribute or comment cannot introduce another element.
+  static var htmlToken: Regex<Substring> {
+    /<!--[\s\S]*?(?:-->|$)|<\/?[a-zA-Z](?:[^<>"']|"[^"]*"|'[^']*')*>/
+  }
+
+  static var literalTag: Regex<(Substring, Substring)> {
+    /<(pre|code|script|style|textarea)(?=[\s>])/.ignoresCase()
+  }
+
   static var attribute: Regex<(Substring, Substring, Substring?, Substring?, Substring?)> {
     /\s+([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/
   }

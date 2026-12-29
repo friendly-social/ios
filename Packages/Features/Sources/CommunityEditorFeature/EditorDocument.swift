@@ -54,13 +54,11 @@ private extension EditorDocument {
     in node: any Markup, lines: [Substring.UTF8View]
   ) -> [(EditorMediaFile, NSRange)] {
     if node is HTMLBlock || node is InlineHTML {
-      guard let range = node.range?.bounds(in: source, lines: lines),
-        let media = MarkdownMedia.html(String(source[range])),
-        let file = EditorMediaFile(media),
-        let address = source.range(
-          of: media.url.absoluteString, options: .caseInsensitive, range: range)
-      else { return [] }
-      return [(file, NSRange(address, in: source))]
+      guard let range = node.range?.bounds(in: source, lines: lines) else { return [] }
+      return MarkdownMedia.sources(in: source[range]).compactMap { item in
+        guard let file = EditorMediaFile(item.media) else { return nil }
+        return (file, NSRange(item.range, in: source))
+      }
     }
     return node.children.flatMap { mediaRanges(in: $0, lines: lines) }
   }

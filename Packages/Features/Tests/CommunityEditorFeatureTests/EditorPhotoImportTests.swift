@@ -136,6 +136,90 @@ private actor ImportSelection {
     #expect(await state.count == 1)
   }
 
+  @Test(arguments: ["\n", "\n\n", "\r\n\r\n", ""])
+  func repeatedSourceMediaKeepsOneTransfer(separator: String) async throws {
+    let file = EditorMediaFile(id: UUID(), kind: .video)
+    let remote = try #require(URL(string: "https://example.org/movie.mp4"))
+    let state = MediaTransfer()
+    let source = "# 👋\n\n" + file.placeholder + separator + file.placeholder
+    let model = makeModel(file: file, state: state, source: source)
+    model.mode = .source
+    #expect(!CommunityEditorViewModel.isPublishable(source))
+    #expect(!model.canPublish)
+    await state.finish(remote)
+    try await waitFor { model.canPublish }
+    let resolved = file.placeholder.replacingOccurrences(
+      of: EditorMediaFile.prefix + file.id.uuidString,
+      with: remote.absoluteString
+    )
+    #expect(model.markdown == "# 👋\n\n" + resolved + separator + resolved)
+    #expect(await state.count == 1)
+  }
+
+  @Test func switchingModesWhileUploadingKeepsOneAttachment() async throws {
+    let file = EditorMediaFile(id: UUID(), kind: .video)
+    let state = MediaTransfer()
+    let remote = try #require(URL(string: "https://example.org/video.mp4"))
+    let model = makeModel(file: file, state: state, source: file.placeholder)
+    model.mode = .source
+    let source = "👋\n\n" + file.placeholder
+    model.loadSource(source)
+    model.mode = .editor
+    #expect(!model.sourceOnly)
+    #expect(!model.canPublish)
+    await state.finish(remote)
+    try await waitFor { model.canPublish }
+    model.mode = .source
+    let tag = "<video src=\"https://example.org/video.mp4\" controls></video>"
+    #expect(model.markdown == "👋\n\n" + tag + "\n")
+    #expect(await state.count == 1)
+  }
+
+  @Test func wrappedMediaWaitsForBothAddressesWithoutChangingTheExample() async throws {
+    let file = EditorMediaFile(id: UUID(), kind: .audio)
+    let state = MediaTransfer()
+    let remote = try #require(URL(string: "https://example.org/file.mp3"))
+    let sample = "<!-- " + file.placeholder + " -->"
+    let source = "<div>\n" + file.placeholder + "\n" + sample + "\n" + file.placeholder + "\n</div>"
+    let model = makeModel(file: file, state: state, source: source)
+    #expect(!model.canPublish)
+    #expect(model.pendingMedia.map(\.file) == [file])
+    await state.finish(remote)
+    try await waitFor { model.canPublish }
+    let tag = "<audio src=\"https://example.org/file.mp3\" controls></audio>"
+    #expect(model.markdown == "<div>\n" + tag + "\n" + sample + "\n" + tag + "\n</div>")
+    #expect(await state.count == 1)
+  }
+
+  @Test func nestedMediaResolvesOnlySourceAttributes() async throws {
+    let file = EditorMediaFile(id: UUID(), kind: .audio)
+    let state = MediaTransfer()
+    let url = try #require(URL(string: "https://example.org/song.mp3"))
+    let local = EditorMediaFile.prefix + file.id.uuidString
+    let prefix = "<div>👋 <audio title='\(local) >' src='"
+    let suffix = "' controls></audio></div>"
+    let source = prefix + local + suffix
+    let model = makeModel(file: file, state: state, source: source)
+    #expect(!CommunityEditorViewModel.isPublishable(source))
+    #expect(!model.canPublish)
+    await state.finish(url)
+    try await waitFor { model.canPublish }
+    #expect(model.markdown == prefix + url.absoluteString + suffix)
+  }
+
+  @Test func literalMediaExamplesDoNotStartUploads() {
+    let sample = EditorMediaFile(id: UUID(), kind: .audio).placeholder
+    let sources = [
+      "`" + sample + "`",
+      "<!-- " + sample + " -->",
+      "<pre>" + sample + "</pre>",
+      "<div title='" + sample + "'></div>",
+    ]
+    for source in sources {
+      #expect(CommunityEditorViewModel.isPublishable(source))
+    }
+  }
+
   @Test func resolvingSourceMediaPreservesIdenticalCodeSampleAndCaret() async throws {
     let file = EditorMediaFile(id: UUID(), kind: .video)
     let remote = try #require(URL(string: "https://example.org/clip.mp4"))
