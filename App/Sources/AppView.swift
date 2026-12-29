@@ -60,7 +60,6 @@ private extension AppView {
       SignUpView(
         onSignUp: viewModel.onSignUp,
         onEmailLogin: viewModel.onEmailLogin,
-        service: viewModel.profileFormService,
       )
     case .main:
       mainView().markdownAudioPlayback()

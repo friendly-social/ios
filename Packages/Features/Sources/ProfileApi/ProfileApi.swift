@@ -5,7 +5,14 @@ import Models
 public struct ProfileApi: Sendable {
   public var usersDetails: @Sendable (Authorization, UserId, UserAccessHash) async throws -> UserDetails
   public var usersDetailsWithFriends: @Sendable (Authorization, UserId, UserAccessHash) async throws -> ProfileDetails
-  public var usersEdit: @Sendable (Authorization, Nickname, UserDescription, [Interest], FileDescriptor?, SocialLink?) async throws -> Void
+  public var usersEdit: @Sendable (
+    _ authorization: Authorization,
+    _ nickname: Nickname,
+    _ description: UserDescription,
+    _ interests: [Interest],
+    _ avatar: ProfileAvatarChange,
+    _ socialLink: SocialLink?
+  ) async throws -> Void
 
   public enum UserDetailsError: Error {
     case ioError(Error)

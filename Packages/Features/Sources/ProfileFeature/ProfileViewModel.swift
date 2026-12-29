@@ -5,12 +5,10 @@ import Foundation
 import FriendlyUIKit
 import Models
 import Observation
-import ProfileFormService
 import ProfileService
 
 @MainActor @Observable
 final class ProfileViewModel {
-  @ObservationIgnored @Dependency(ProfileFormService.self) var profileFormService
   @ObservationIgnored @Dependency(ProfileService.self) private var service
   private let mode: ProfileView.Mode
   private var reloadTask: Task<Void, Never>?

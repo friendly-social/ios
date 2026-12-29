@@ -64,7 +64,6 @@ let project = Project(
         .package(product: "NotificationDetailsApi"),
         .package(product: "NotificationOpeningService"),
         .package(product: "ProfileFeature"),
-        .package(product: "ProfileFormService"),
         .package(product: "PushRegistrationService"),
         .package(product: "ScannerFeature"),
         .package(product: "SignUpFeature"),
@@ -115,6 +114,17 @@ let project = Project(
         "SKIP_INSTALL": "YES",
         "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
       ])
+    ),
+    .target(
+      name: "ProfileUITests",
+      destinations: .iOS,
+      product: .uiTests,
+      bundleId: "me.y9san9.Friendly.ProfileUITests",
+      deploymentTargets: .iOS("26.0"),
+      infoPlist: .default,
+      sources: ["Tests/ProfileUITests/ProfileRegistrationUITests.swift"],
+      dependencies: [.target(name: "Friendly")],
+      settings: .settings(base: ["TEST_TARGET_NAME": "Friendly"])
     ),
     .target(
       name: "CommunityTestsHost",
@@ -199,7 +209,9 @@ let project = Project(
         .package(product: "PostTranslationServiceLive"),
         .package(product: "ProfileApi"),
         .package(product: "ProfileApiLive"),
+        .package(product: "ProfileEditFeature"),
         .package(product: "ProfileFeature"),
+        .package(product: "ProfileFormFeature"),
         .package(product: "ProfileFormService"),
         .package(product: "ProfileService"),
         .package(product: "ProfileServiceLive"),

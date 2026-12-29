@@ -1,14 +1,13 @@
-public import ProfileFormService
-public import Dependencies
+import Dependencies
+import ProfileFormService
 
-extension ProfileFormService {
-  static func live() -> Self {
+private extension ProfileFormService {
+  private static func live() -> Self {
     let live = ProfileFormServiceLive()
     return .init(
-      loadAvatar: { try await live.loadAvatar($0) },
-      uploadAvatar: { try await live.uploadAvatar($0) },
-      signUp: { try await live.signUp(nickname: $0, description: $1, interests: $2, avatar: $3, socialLink: $4) },
-      updateProfile: { try await live.updateProfile(nickname: $0, description: $1, interests: $2, avatar: $3, socialLink: $4) },
+      importAvatar: { try await live.importAvatar($0) },
+      signUp: { try await live.signUp($0) },
+      updateProfile: { try await live.updateProfile($0) },
       unlinkEmail: { try await live.unlinkEmail() }
     )
   }

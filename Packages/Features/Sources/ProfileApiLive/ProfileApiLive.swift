@@ -49,15 +49,20 @@ struct ProfileApiLive: Sendable {
     _ nickname: Nickname,
     _ description: UserDescription,
     _ interests: [Interest],
-    _ avatar: FileDescriptor?,
+    _ avatar: ProfileAvatarChange,
     _ socialLink: SocialLink?
   ) async throws {
     let body = UserEditBody(
-      nickname: nickname.string, description: description.string,
-      interests: interests.map(\.string), avatar: avatar.map(FileDescriptorDTO.init),
-      socialLink: socialLink?.string)
+      nickname: nickname.string,
+      description: description.string,
+      interests: interests.map(\.string),
+      avatar: avatar,
+      socialLink: socialLink?.string
+    )
     let options = HTTPClient.Request.Options(
-      urlPath: "users/edit", headers: authorizationHeaders(authorization))
+      urlPath: "users/edit",
+      headers: authorizationHeaders(authorization)
+    )
     do {
       let request = try HTTPClient.Request.patch(options: options, body: body)
       let response = try await client.send(request)

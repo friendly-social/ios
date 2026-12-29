@@ -6,7 +6,6 @@ import Models
 import NotificationDetailsApi
 import NotificationOpeningService
 import ProfileFeature
-import ProfileFormService
 import SwiftUI
 
 @MainActor
@@ -22,7 +21,6 @@ final class AppViewModel: ProfileSessionRouting {
     }
   }
 
-  @ObservationIgnored @Dependency(ProfileFormService.self) var profileFormService
   @ObservationIgnored @Dependency(FriendAccessService.self) private var friendAccessService
   private(set) var screen: Screen = .empty
   private var activeInvite: ActiveInvite?

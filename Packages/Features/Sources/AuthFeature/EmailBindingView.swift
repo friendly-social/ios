@@ -1,6 +1,6 @@
 import SwiftUI
 
-package struct EmailBindingView: View {
+public struct EmailBindingView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dismiss) private var dismiss
   @FocusState private var isEmailFocused: Bool
@@ -8,13 +8,19 @@ package struct EmailBindingView: View {
   @ScaledMetric(relativeTo: .title) private var symbolSize = Constants.symbolSize
   @State private var model: EmailBindingViewModel
   private let onFinish: () -> Void
+  private let finishTitle: LocalizedStringResource
 
-  package init(onLinked: @escaping (String) -> Void, onFinish: @escaping () -> Void) {
+  public init(
+    onLinked: @escaping (String) -> Void,
+    onFinish: @escaping () -> Void,
+    finishTitle: LocalizedStringResource? = nil
+  ) {
     _model = State(initialValue: EmailBindingViewModel(onLinked: onLinked))
     self.onFinish = onFinish
+    self.finishTitle = finishTitle ?? .emailBindingBackToProfile
   }
 
-  package var body: some View {
+  public var body: some View {
     ScrollView {
       VStack(spacing: Constants.sectionSpacing) {
         headerView()
@@ -83,7 +89,7 @@ private extension EmailBindingView {
     switch model.step {
     case .address: addressStepView()
     case .code: codeStepView()
-    case .success: primaryButton(.emailBindingBackToProfile, action: onFinish)
+    case .success: primaryButton(finishTitle, action: onFinish)
     }
   }
 

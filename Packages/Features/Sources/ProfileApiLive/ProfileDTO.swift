@@ -13,14 +13,18 @@ struct UserEditBody: Encodable {
     nickname: String,
     description: String,
     interests: [String],
-    avatar: FileDescriptorDTO?,
+    avatar: ProfileAvatarChange,
     socialLink: String?
   ) {
     self.nickname = Field(value: nickname)
     self.description = Field(value: description)
     self.interests = Field(value: interests)
     self.socialLink = Field(value: socialLink)
-    self.avatar = avatar.map { Field(value: Optional($0)) }
+    switch avatar {
+    case .unchanged: self.avatar = nil
+    case .removed: self.avatar = Field(value: nil)
+    case let .uploaded(descriptor): self.avatar = Field(value: FileDescriptorDTO(descriptor))
+    }
   }
 }
 

@@ -58,9 +58,11 @@ let package = Package(
     .library(name: "PhotoViewerFeature", targets: ["PhotoViewerFeature"]),
     .library(name: "PostTranslationService", targets: ["PostTranslationService"]),
     .library(name: "PostTranslationServiceLive", targets: ["PostTranslationServiceLive"]),
+    .library(name: "ProfileFormFeature", targets: ["ProfileFormFeature"]),
     .library(name: "ProfileFormService", targets: ["ProfileFormService"]),
     .library(name: "ProfileApi", targets: ["ProfileApi"]),
     .library(name: "ProfileApiLive", targets: ["ProfileApiLive"]),
+    .library(name: "ProfileEditFeature", targets: ["ProfileEditFeature"]),
     .library(name: "ProfileFeature", targets: ["ProfileFeature"]),
     .library(name: "ProfileService", targets: ["ProfileService"]),
     .library(name: "ProfileServiceLive", targets: ["ProfileServiceLive"]),
@@ -98,6 +100,53 @@ let package = Package(
       name: "LinkEditorFeature",
       dependencies: ["CommunityMarkdownService"],
       resources: [.process("Resources")]
+    ),
+    .target(
+      name: "ProfileEditFeature",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "Models", package: "Domain"),
+        "AuthFeature",
+        "ProfileFormFeature",
+        "ProfileFormService",
+      ],
+      resources: [.process("Resources")]
+    ),
+    .target(
+      name: "ProfileFormFeature",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "Flow", package: "SwiftUI-Flow"),
+        .product(name: "Models", package: "Domain"),
+        "CommunityEditorFeature",
+        "CommunityMarkdownService",
+        "FriendlyUIKit",
+        "LinkEditorFeature",
+        "ProfileFormService",
+      ],
+      resources: [.process("Resources")]
+    ),
+    .target(
+      name: "ProfileRegistrationFeature",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        "ProfileFormFeature",
+        "ProfileFormService",
+      ],
+      resources: [.process("Resources")]
+    ),
+    .testTarget(
+      name: "ProfileFormFeatureTests",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "Models", package: "Domain"),
+        "CommunityEditorFeature",
+        "CommunityMarkdownService",
+        "LinkEditorFeature",
+        "ProfileEditFeature",
+        "ProfileFormFeature",
+        "ProfileFormService",
+      ]
     ),
     .target(
       name: "ActivityApi",
@@ -344,7 +393,7 @@ let package = Package(
         "FriendlyUIKit",
         "NetworkQRCodeFeature",
         "PhotoViewerFeature",
-        "ProfileFormService",
+        "ProfileEditFeature",
         "ProfileService",
       ],
       resources: [
@@ -375,12 +424,8 @@ let package = Package(
     .target(
       name: "SignUpFeature",
       dependencies: [
-        .product(name: "Dependencies", package: "swift-dependencies"),
-        .product(name: "Flow", package: "SwiftUI-Flow"),
-        .product(name: "Models", package: "Domain"),
         "AuthFeature",
-        "ProfileFormService",
-        "FriendlyUIKit",
+        "ProfileRegistrationFeature",
       ],
       resources: [
         .process("Resources"),

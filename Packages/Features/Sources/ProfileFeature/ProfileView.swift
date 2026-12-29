@@ -3,6 +3,7 @@ import FriendlyUIKit
 import Models
 import NetworkQRCodeFeature
 import PhotoViewerFeature
+import ProfileEditFeature
 import SwiftUI
 
 @MainActor public protocol ProfileSessionRouting: AnyObject {
@@ -102,7 +103,6 @@ private extension ProfileView {
         ProfileEditView(
           profileInfo: profile.info,
           onComplete: { viewModel.destination = nil },
-          service: viewModel.profileFormService
         )
       }
     case .invitation: NetworkQRCodeView(onDismiss: { viewModel.destination = nil })
@@ -153,7 +153,8 @@ private extension ProfileView {
     ToolbarItemGroup(placement: .primaryAction) {
       if viewModel.enableEdit {
         Button { viewModel.showEditProfile() } label: {
-          Image(systemName: Constants.settingsSymbol)
+          Label(.profileEdit, systemImage: Constants.settingsSymbol).labelStyle(.iconOnly)
+            .accessibilityIdentifier("profile.edit")
         }
       }
       if viewModel.enableSignOut {
