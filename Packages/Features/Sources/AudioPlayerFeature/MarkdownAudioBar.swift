@@ -47,7 +47,7 @@ private struct AudioAccessory: ViewModifier {
 }
 
 private struct MarkdownAudioBar: View {
-  let audio: MediaPlaybackModel
+  @Bindable var audio: MediaPlaybackModel
   let track: MarkdownMedia
   @Environment(\.layoutDirection) private var layoutDirection
   @GestureState private var fraction: Double?
@@ -81,7 +81,7 @@ private extension MarkdownAudioBar {
         .accessibilityRepresentation {
           Text(verbatim: track.displayName)
           if audio.duration > 0 {
-            Slider(value: Binding(get: { audio.position }, set: audio.seek), in: 0...audio.duration)
+            Slider(value: $audio.position, in: 0...audio.duration)
               .accessibilityLabel(.mediaPosition)
           }
         }
@@ -93,7 +93,7 @@ private extension MarkdownAudioBar {
       .updating($fraction) { value, state, _ in
         state = progress(at: value.location.x)
       }
-      .onEnded { value in audio.seek(to: progress(at: value.location.x) * audio.duration) }
+      .onEnded { value in audio.position = progress(at: value.location.x) * audio.duration }
   }
 
   private func progress(at x: CGFloat) -> Double {

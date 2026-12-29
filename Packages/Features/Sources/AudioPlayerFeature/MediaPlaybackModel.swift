@@ -16,7 +16,10 @@ package final class MediaPlaybackModel {
   package var isPlaying: Bool { player.isPlaying }
   var isAdvancing: Bool { player.isAdvancing }
   var failed: Bool { player.failed }
-  var position: Double { player.position }
+  var position: Double {
+    get { player.position }
+    set { player.seek(to: newValue) }
+  }
   var duration: Double { player.duration }
 
   package func toggle(_ media: MarkdownMedia) {
@@ -43,8 +46,6 @@ package final class MediaPlaybackModel {
     stopVideo()
     stop()
   }
-
-  func seek(to seconds: Double) { player.seek(to: seconds) }
 
   func stop() {
     if track != nil { player.stop() }
